@@ -1,0 +1,196 @@
+'use strict';
+// Saved state (S), temporary state (UI), normalize(), the save queue and undo.
+
+/** Data version. Bump it for any change to the stored shape and add a migration to normalize(). */
+const DATA_V = 2;
+const DEFAULT_HOTKEY = 'Ctrl+Alt+Space';
+const THEMES = ['auto', 'light', 'dark'];
+
+function defaultSettings() {
+  return { hotkey: DEFAULT_HOTKEY, hideAfterSave: true, theme: 'auto', lastProjectId: '', lastKind: 'issue', windowPos: null };
+}
+function emptyData() {
+  return { v: DATA_V, projects: [], entries: [], settings: defaultSettings() };
+}
+
+/** Saved state. Only ever replaced through normalize(). */
+let S = emptyData();
+
+/** Temporary state: never saved. */
+const UI = {
+  view: 'capture',               // capture | search | settings
+  draft: { a: '', b: '', url: '' },
+  draftLabel: false,             // the window was hidden with unsaved text
+  urlError: false,
+  picker: null,                  // { target: 'capture' | 'edit', q, sel }
+  search: { q: '', scope: 'current', kinds: [], openOnly: false, unreadOnly: false, archived: false, more: false, sel: 0, results: [], total: 0 },
+  edit: null,                    // { id, mode, changed, scrollTop, aError, urlError, confirmDelete, blocks }
+  status: {},                    // from get_status
+  banners: { unreadable: null, blocked: null, saveError: null },
+  recording: null,               // shortcut recorder: { preview }
+  exportScope: 'all',
+};
+
+// ---------- normalize ----------
+
+/** Repair and validate data from disk or an import. Unknown or broken items are dropped. */
+function normalize(raw) {
+  const d = emptyData();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return d;
+
+  // Migrations, oldest first.
+  // v1 → v2: settings.windowPos added. Nothing to convert: it starts empty (centre on the mouse's monitor).
+
+  const pids = new Set();
+  for (const p of Array.isArray(raw.projects) ? raw.projects : []) {
+    if (!p || typeof p !== 'object' || !ID_RE.test(p.id) || pids.has(p.id)) continue;
+    const name = String(p.name ?? '').trim();
+    if (!name) continue;
+    d.projects.push({ id: p.id, name, archived: !!p.archived, created: num(p.created, Date.now()) });
+    pids.add(p.id);
+  }
+
+  const eids = new Set();
+  let unsorted = null;
+  for (const e of Array.isArray(raw.entries) ? raw.entries : []) {
+    if (!e || typeof e !== 'object' || !ID_RE.test(e.id) || eids.has(e.id)) continue;
+    if (!KINDS.includes(e.kind)) continue;
+    const a = String(e.a ?? '').trim();
+    if (!a) continue;
+    let projectId = e.projectId;
+    if (typeof projectId !== 'string' || !pids.has(projectId)) {
+      unsorted = unsorted || unsortedProject(d.projects, pids);
+      projectId = unsorted.id;
+    }
+    const b = typeof e.b === 'string' ? e.b : '';
+    const t = num(e.t, Date.now());
+    d.entries.push({
+      id: e.id,
+      projectId,
+      kind: e.kind,
+      a,
+      b,
+      url: cleanUrl(e.url),
+      status: e.kind === 'issue' ? (e.status === 'open' || e.status === 'fixed' ? e.status : (b.trim() ? 'fixed' : 'open')) : '',
+      read: !!e.read,
+      t,
+      updated: num(e.updated, t),
+    });
+    eids.add(e.id);
+  }
+
+  const s = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+  d.settings.hotkey = typeof s.hotkey === 'string' && s.hotkey.trim() ? s.hotkey.trim() : DEFAULT_HOTKEY;
+  d.settings.hideAfterSave = typeof s.hideAfterSave === 'boolean' ? s.hideAfterSave : true;
+  d.settings.theme = THEMES.includes(s.theme) ? s.theme : 'auto';
+  d.settings.lastProjectId = typeof s.lastProjectId === 'string' && pids.has(s.lastProjectId) ? s.lastProjectId : '';
+  d.settings.lastKind = KINDS.includes(s.lastKind) ? s.lastKind : 'issue';
+  d.settings.windowPos = cleanWindowPos(s.windowPos);
+  return d;
+}
+
+/** A saved window position: whole pixel {x, y}, or null. */
+function cleanWindowPos(p) {
+  if (!p || typeof p !== 'object') return null;
+  const x = num(p.x, NaN), y = num(p.y, NaN);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x: Math.round(x), y: Math.round(y) } : null;
+}
+
+/** Find or create the "Unsorted" project in a project list. */
+function unsortedProject(projects, pids) {
+  let p = projects.find(x => x.name === 'Unsorted');
+  if (!p) {
+    p = { id: rid('p'), name: 'Unsorted', archived: false, created: Date.now() };
+    projects.push(p);
+    if (pids) pids.add(p.id);
+  }
+  return p;
+}
+
+// ---------- Lookups ----------
+
+function projectById(id) { return S.projects.find(p => p.id === id) || null; }
+function entryById(id) { return S.entries.find(e => e.id === id) || null; }
+function projectName(id) { return projectById(id)?.name || 'Unsorted'; }
+
+/** The current (last used) project, if it still exists and isn't archived. */
+function currentProject() {
+  const p = projectById(S.settings.lastProjectId);
+  return p && !p.archived ? p : null;
+}
+
+function createProject(name) {
+  const p = { id: rid('p'), name: name.trim(), archived: false, created: Date.now() };
+  S.projects.push(p);
+  save();
+  return p;
+}
+
+function statusText(e) {
+  return e.kind === 'issue' ? ` (${e.status})` : '';
+}
+
+// ---------- Save queue ----------
+
+let saveTimer = null;
+let dirty = false;
+let saveChain = Promise.resolve();
+let dataVersion = 0; // bumped on every change, for the search cache
+
+/** Queue a save (debounced 300 ms). */
+function save() {
+  dirty = true;
+  dataVersion++;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(flush, 300);
+}
+
+/** Save now if anything is waiting. Resolves when it's on disk. */
+function flush() {
+  clearTimeout(saveTimer);
+  if (!dirty) return saveChain;
+  dirty = false;
+  const json = JSON.stringify(S, null, 1);
+  saveChain = saveChain
+    .then(() => call('save_data', { json }))
+    .then(() => {
+      if (UI.banners.saveError) { UI.banners.saveError = null; renderBanners(); }
+    })
+    .catch(err => {
+      UI.banners.saveError = String(err);
+      renderBanners();
+    });
+  return saveChain;
+}
+
+// ---------- Notification ----------
+
+let toastTimer = null;
+
+/** A small pill in the bottom-right corner. Fades in, stays ~1.8 s (errors 4 s), fades out. A new one replaces the old. */
+function notify(text, err = false) {
+  const el = $('#toast');
+  el.className = 'toast' + (err ? ' err' : '');
+  el.innerHTML = (err ? '' : icon('check')) + `<span>${esc(text)}</span>`;
+  void el.offsetWidth; // restart the fade-in
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), err ? 4000 : 1800);
+}
+
+// ---------- Banners ----------
+
+function renderBanners() {
+  const b = UI.banners;
+  const out = [];
+  if (b.blocked) out.push(`<div class="banner"><p>${esc(b.blocked)}</p></div>`);
+  if (b.unreadable) {
+    out.push(`<div class="banner"><p>Your data file couldn't be read. It's been kept as ${esc(b.unreadable)} and nothing was overwritten.</p>` +
+      `<button class="link-btn" data-act="open-folder">Open folder</button><button class="link-btn" data-act="dismiss-unreadable">Dismiss</button></div>`);
+  }
+  if (b.saveError && !b.blocked) out.push(`<div class="banner"><p>${esc(b.saveError)}</p></div>`);
+  if (UI.status.hotkeyError && UI.view !== 'settings') {
+    out.push(`<div class="banner"><p>${esc(UI.status.hotkeyError)}</p><button class="link-btn" data-act="view-settings">Settings</button></div>`);
+  }
+  $('#banners').innerHTML = out.join('');
+}

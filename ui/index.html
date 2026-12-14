@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jot</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="app">
+    <header class="hd" data-tauri-drag-region>
+      <span class="brand" data-tauri-drag-region>Jot</span>
+      <nav class="tabs" id="tabs" data-tauri-drag-region></nav>
+      <span class="spacer" data-tauri-drag-region></span>
+      <span class="draft-tag" id="draft-tag" data-tauri-drag-region hidden>Draft</span>
+      <button class="hd-btn" id="gear" data-act="view-settings" title="Settings (Ctrl+,)" aria-label="Settings"></button>
+    </header>
+    <div id="banners"></div>
+    <main id="view"></main>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="js/01-core.js"></script>
+  <script src="js/02-store.js"></script>
+  <script src="js/03-capture.js"></script>
+  <script src="js/04-search.js"></script>
+  <script src="js/05-edit.js"></script>
+  <script src="js/06-settings.js"></script>
+  <script src="js/07-wiring.js"></script>
+  <script src="js/08-boot.js"></script>
+</body>
+</html>
