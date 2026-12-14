@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// The newest data version this build understands. Keep in step with `DATA_V` in ui/js/02-store.js.
-pub const DATA_V: u64 = 2;
+pub const DATA_V: u64 = 3;
 const KEEP_BACKUPS: usize = 14;
 const FILE_NAME: &str = "jot.json";
 

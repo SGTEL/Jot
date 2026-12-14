@@ -19,19 +19,41 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 
 const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
+/// Default and minimum window size, in logical pixels. Keep in step with tauri.conf.json.
 const WIN_W: f64 = 640.0;
 const WIN_H: f64 = 440.0;
+const MIN_W: f64 = 520.0;
+const MIN_H: f64 = 380.0;
+
+/// Where and how big the window was left: position in physical pixels (so it works across
+/// monitors), size in logical pixels (so it looks the same size on any display scaling).
+#[derive(Clone, Copy, Serialize)]
+struct Bounds {
+    x: i32,
+    y: i32,
+    w: f64,
+    h: f64,
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 pub struct AppState {
     hotkey: Mutex<String>,
     hotkey_error: Mutex<Option<String>>,
     quitting: AtomicBool,
-    /// Where the user last dragged the window to (physical pixels), if anywhere.
-    window_pos: Mutex<Option<(i32, i32)>>,
-    /// Set by the UI when a drag starts in the header strip; cleared when the move settles.
-    dragging: AtomicBool,
-    /// Counts Moved events, so only the last one of a drag is saved.
-    move_gen: AtomicU64,
+    /// Where the user last left the window (moved or resized), if anywhere.
+    window_bounds: Mutex<Option<Bounds>>,
+    /// Moves and resizes before this time (ms) are Jot placing the window itself, not the user.
+    ignore_moves_until: AtomicU64,
+    /// Counts Moved/Resized events, so only the last one of a drag or resize is saved.
+    bounds_gen: AtomicU64,
+    /// Started with --show: the UI shows the window once it has loaded.
+    show_on_start: AtomicBool,
     tray: Mutex<Option<TrayIcon>>,
     autostart_item: Mutex<Option<CheckMenuItem<Wry>>>,
 }
@@ -42,16 +64,17 @@ fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
 }
 
-/// Centre the window on the monitor the mouse is on.
+/// Centre the window at the default size on the monitor the mouse is on.
 fn place_on_cursor_monitor(w: &WebviewWindow) {
-    let Ok(cur) = w.cursor_position() else { return };
-    let Ok(mons) = w.available_monitors() else { return };
-    let found = mons.into_iter().find(|m| {
-        let (p, s) = (m.position(), m.size());
-        cur.x >= p.x as f64
-            && cur.x < p.x as f64 + s.width as f64
-            && cur.y >= p.y as f64
-            && cur.y < p.y as f64 + s.height as f64
+    let mons = w.available_monitors().unwrap_or_default();
+    let found = w.cursor_position().ok().and_then(|cur| {
+        mons.into_iter().find(|m| {
+            let (p, s) = (m.position(), m.size());
+            cur.x >= p.x as f64
+                && cur.x < p.x as f64 + s.width as f64
+                && cur.y >= p.y as f64
+                && cur.y < p.y as f64 + s.height as f64
+        })
     });
     let Some(m) = found.or_else(|| w.primary_monitor().ok().flatten()) else { return };
     let sf = m.scale_factor();
@@ -62,32 +85,66 @@ fn place_on_cursor_monitor(w: &WebviewWindow) {
     let _ = w.set_size(LogicalSize::new(WIN_W, WIN_H));
 }
 
-/// True if a grab point in the window's header strip is on a connected monitor.
-fn on_a_monitor(w: &WebviewWindow, x: i32, y: i32) -> bool {
-    let Ok(mons) = w.available_monitors() else { return false };
-    let (gx, gy) = (x + 60, y + 18);
-    mons.iter().any(|m| {
+/// The monitor that a grab point in the window's header strip is on, if any.
+fn monitor_for(w: &WebviewWindow, b: &Bounds) -> Option<tauri::Monitor> {
+    let (gx, gy) = (b.x + 60, b.y + 18);
+    w.available_monitors().ok()?.into_iter().find(|m| {
         let (p, s) = (m.position(), m.size());
         gx >= p.x && gx < p.x + s.width as i32 && gy >= p.y && gy < p.y + s.height as i32
     })
 }
 
-/// Put the window where the user last dragged it. If that's off every monitor (one was
-/// unplugged), forget it and centre on the monitor the mouse is on.
+/// Ignore Moved/Resized events for a moment: they come from Jot placing the window.
+fn ignore_moves(app: &AppHandle) {
+    app.state::<AppState>().ignore_moves_until.store(now_ms() + 700, Ordering::SeqCst);
+}
+
+/// Put the window where and how big the user left it. If that's off every monitor (one was
+/// unplugged) or bigger than the monitor, forget it and centre at the default size on the
+/// monitor the mouse is on.
 fn place_window(app: &AppHandle, w: &WebviewWindow) {
     let state = app.state::<AppState>();
-    state.dragging.store(false, Ordering::SeqCst);
-    let saved = *state.window_pos.lock().unwrap();
-    if let Some((x, y)) = saved {
-        if on_a_monitor(w, x, y) {
-            let _ = w.set_position(PhysicalPosition::new(x, y));
-            let _ = w.set_size(LogicalSize::new(WIN_W, WIN_H));
-            return;
+    ignore_moves(app);
+    let saved = *state.window_bounds.lock().unwrap();
+    if let Some(b) = saved {
+        if let Some(m) = monitor_for(w, &b) {
+            let sf = m.scale_factor();
+            let s = m.size();
+            if b.w * sf <= s.width as f64 && b.h * sf <= s.height as f64 {
+                let _ = w.set_position(PhysicalPosition::new(b.x, b.y));
+                let _ = w.set_size(LogicalSize::new(b.w.max(MIN_W), b.h.max(MIN_H)));
+                return;
+            }
         }
-        *state.window_pos.lock().unwrap() = None;
-        let _ = app.emit("jot:window-pos", serde_json::Value::Null);
+        *state.window_bounds.lock().unwrap() = None;
+        let _ = app.emit("jot:window-bounds", serde_json::Value::Null);
     }
     place_on_cursor_monitor(w);
+}
+
+/// After a move or resize by the user settles, remember the window's bounds.
+fn bounds_changed(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    if now_ms() < st.ignore_moves_until.load(Ordering::SeqCst) {
+        return;
+    }
+    let gen = st.bounds_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let app2 = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(500));
+        let st = app2.state::<AppState>();
+        if st.bounds_gen.load(Ordering::SeqCst) != gen || now_ms() < st.ignore_moves_until.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some(w) = main_window(&app2) else { return };
+        if !w.is_visible().unwrap_or(false) {
+            return;
+        }
+        let (Ok(pos), Ok(size), Ok(sf)) = (w.outer_position(), w.inner_size(), w.scale_factor()) else { return };
+        let b = Bounds { x: pos.x, y: pos.y, w: (size.width as f64 / sf).round(), h: (size.height as f64 / sf).round() };
+        *st.window_bounds.lock().unwrap() = Some(b);
+        let _ = app2.emit("jot:window-bounds", b);
+    });
 }
 
 fn focus_main(w: &WebviewWindow) {
@@ -151,12 +208,25 @@ fn request_quit(app: &AppHandle) {
 // ---------- Hotkey ----------
 
 fn to_shortcut(s: &str) -> Result<Shortcut, String> {
-    let norm: Vec<&str> = s.split('+').map(|p| if p.trim() == "Win" { "Super" } else { p.trim() }).collect();
+    // Stored as "Ctrl+Alt+Space"; registered as CommandOrControl (Ctrl on Windows and Linux).
+    let norm: Vec<&str> = s
+        .split('+')
+        .map(|p| match p.trim() {
+            "Win" | "Super" => "Super",
+            "Ctrl" => "CommandOrControl",
+            other => other,
+        })
+        .collect();
     norm.join("+").parse::<Shortcut>().map_err(|_| format!("{s} isn't a shortcut Jot can use."))
 }
 
 fn used_message(s: &str) -> String {
-    format!("{s} is already used by another app. Choose a different shortcut.")
+    if cfg!(target_os = "linux") {
+        // On Wayland apps usually can't grab global shortcuts at all.
+        "Your desktop doesn't let apps set global shortcuts (common on Wayland). Add a shortcut in your desktop settings that runs: jot --show".into()
+    } else {
+        format!("{s} is already used by another app. Choose a different shortcut.")
+    }
 }
 
 fn set_tray_warning(app: &AppHandle, warn: bool) {
@@ -200,6 +270,10 @@ struct Status {
     dev_data: bool,
     dev_build: bool,
     autostart: bool,
+    /// "windows", "linux", …
+    platform: String,
+    /// Started with --show: the UI should show the window once it's ready.
+    show_on_start: bool,
 }
 
 #[tauri::command]
@@ -217,6 +291,8 @@ fn get_status(app: AppHandle) -> Status {
         dev_data: store.dev_data,
         dev_build: cfg!(debug_assertions),
         autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        platform: std::env::consts::OS.to_string(),
+        show_on_start: state.show_on_start.swap(false, Ordering::SeqCst),
     }
 }
 
@@ -252,7 +328,7 @@ fn pause_hotkey(app: AppHandle, paused: bool) {
 #[tauri::command]
 fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     let al = app.autolaunch();
-    if enabled { al.enable() } else { al.disable() }.map_err(|e| format!("Couldn't change Start with Windows: {e}"))?;
+    if enabled { al.enable() } else { al.disable() }.map_err(|e| format!("Couldn't change {}: {e}", autostart_label()))?;
     let now = al.is_enabled().unwrap_or(enabled);
     if let Some(item) = app.state::<AppState>().autostart_item.lock().unwrap().as_ref() {
         let _ = item.set_checked(now);
@@ -270,18 +346,14 @@ fn hide_window(app: AppHandle) {
     hide_main(&app);
 }
 
-/// The UI calls this on mousedown in the header strip, just before the drag starts.
-#[tauri::command]
-fn drag_started(app: AppHandle) {
-    app.state::<AppState>().dragging.store(true, Ordering::SeqCst);
-}
-
-/// Forget the dragged position and centre the window on the monitor the mouse is on.
+/// Forget the saved position and size, and centre the window at the default size on the
+/// monitor the mouse is on.
 #[tauri::command]
 fn reset_window_pos(app: AppHandle) {
-    *app.state::<AppState>().window_pos.lock().unwrap() = None;
+    *app.state::<AppState>().window_bounds.lock().unwrap() = None;
     if let Some(w) = main_window(&app) {
         if w.is_visible().unwrap_or(false) {
+            ignore_moves(&app);
             place_on_cursor_monitor(&w);
         }
     }
@@ -333,11 +405,16 @@ fn data_dir(app: &AppHandle) -> (PathBuf, bool) {
     (app.path().app_data_dir().expect("no app data folder"), false)
 }
 
+fn autostart_label() -> &'static str {
+    if cfg!(target_os = "windows") { "Start with Windows" } else { "Start at login" }
+}
+
+/// The tray. "Open Jot" stays first: on Linux, left-clicking a tray icon often does nothing.
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let autostart_on = app.autolaunch().is_enabled().unwrap_or(false);
     let open = MenuItem::with_id(app, "open", "Open Jot", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings", true, None::<&str>)?;
-    let autostart = CheckMenuItem::with_id(app, "autostart", "Start with Windows", true, autostart_on, None::<&str>)?;
+    let autostart = CheckMenuItem::with_id(app, "autostart", autostart_label(), true, autostart_on, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &settings, &autostart, &sep, &quit])?;
@@ -380,6 +457,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn main() {
     tauri::Builder::default()
+        // Launching again (for example `jot --show` from a desktop shortcut) shows the running copy.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app, None)))
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -397,9 +475,10 @@ fn main() {
             hotkey: Mutex::new(DEFAULT_HOTKEY.into()),
             hotkey_error: Mutex::new(None),
             quitting: AtomicBool::new(false),
-            window_pos: Mutex::new(None),
-            dragging: AtomicBool::new(false),
-            move_gen: AtomicU64::new(0),
+            window_bounds: Mutex::new(None),
+            ignore_moves_until: AtomicU64::new(0),
+            bounds_gen: AtomicU64::new(0),
+            show_on_start: AtomicBool::new(std::env::args().any(|a| a == "--show")),
             tray: Mutex::new(None),
             autostart_item: Mutex::new(None),
         })
@@ -408,14 +487,23 @@ fn main() {
             let (dir, dev) = data_dir(&handle);
             let store = Store::new(dir, dev);
 
-            // Read the saved shortcut and window position. The UI loads the data again through load_data.
+            // Read the saved shortcut and window bounds. The UI loads the data again through load_data.
             let data = store.load().data;
-            let window_pos = data.as_ref().and_then(|d| {
-                let x = d.pointer("/settings/windowPos/x")?.as_i64()?;
-                let y = d.pointer("/settings/windowPos/y")?.as_i64()?;
-                Some((x as i32, y as i32))
+            let num = |d: &serde_json::Value, ptr: &str| d.pointer(ptr).and_then(|v| v.as_f64()).filter(|v| v.is_finite());
+            let bounds = data.as_ref().and_then(|d| {
+                if let (Some(x), Some(y), Some(w), Some(h)) = (
+                    num(d, "/settings/windowBounds/x"),
+                    num(d, "/settings/windowBounds/y"),
+                    num(d, "/settings/windowBounds/w"),
+                    num(d, "/settings/windowBounds/h"),
+                ) {
+                    return Some(Bounds { x: x as i32, y: y as i32, w, h });
+                }
+                // A version 2 file only had a position.
+                let (x, y) = (num(d, "/settings/windowPos/x")?, num(d, "/settings/windowPos/y")?);
+                Some(Bounds { x: x as i32, y: y as i32, w: WIN_W, h: WIN_H })
             });
-            *handle.state::<AppState>().window_pos.lock().unwrap() = window_pos;
+            *handle.state::<AppState>().window_bounds.lock().unwrap() = bounds;
             let hotkey = data
                 .and_then(|d| d.pointer("/settings/hotkey").and_then(|v| v.as_str()).map(String::from))
                 .filter(|s| !s.trim().is_empty())
@@ -429,26 +517,9 @@ fn main() {
             if let Some(w) = main_window(&handle) {
                 let h = handle.clone();
                 w.on_window_event(move |event| match event {
-                    // After a drag in the header strip settles, remember where it ended.
-                    // Clicking away doesn't hide the window.
-                    WindowEvent::Moved(pos) => {
-                        let st = h.state::<AppState>();
-                        if !st.dragging.load(Ordering::SeqCst) {
-                            return;
-                        }
-                        let gen = st.move_gen.fetch_add(1, Ordering::SeqCst) + 1;
-                        let (x, y) = (pos.x, pos.y);
-                        let h2 = h.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(Duration::from_millis(350));
-                            let st = h2.state::<AppState>();
-                            if st.move_gen.load(Ordering::SeqCst) != gen || !st.dragging.swap(false, Ordering::SeqCst) {
-                                return;
-                            }
-                            *st.window_pos.lock().unwrap() = Some((x, y));
-                            let _ = h2.emit("jot:window-pos", json!({ "x": x, "y": y }));
-                        });
-                    }
+                    // Remember where and how big the user leaves the window.
+                    // Clicking away doesn't hide it.
+                    WindowEvent::Moved(_) | WindowEvent::Resized(_) => bounds_changed(&h),
                     WindowEvent::CloseRequested { api, .. } => {
                         api.prevent_close();
                         hide_main(&h);
@@ -470,7 +541,6 @@ fn main() {
             set_autostart,
             show_window,
             hide_window,
-            drag_started,
             reset_window_pos,
             quit_app,
             open_url,
