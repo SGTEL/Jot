@@ -180,6 +180,8 @@ main { flex: 1; min-height: 0; position: relative; }
 .field::placeholder { color: var(--muted); opacity: 0.8; }
 .field.bad { border-color: var(--danger); }
 textarea.field { resize: none; min-height: 38px; overflow-y: auto; display: block; }
+/* The second field fills the space down to the footer, so it grows with the window. */
+.cap .grow textarea, .edit .grow textarea { flex: 1; min-height: 60px; }
 .lbl { display: block; font-size: 12px; color: var(--muted); margin: 0 0 4px 2px; }
 .err-line { font-size: 12px; color: var(--danger); margin: 4px 0 0 2px; }
 
@@ -230,9 +232,27 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .cap-top { display: flex; align-items: center; gap: 10px; }
 .cap .grow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .foot { display: flex; align-items: center; gap: 10px; margin-top: auto; }
-.hints { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
-.hint { color: var(--muted); font-size: 12px; max-width: 100%; text-align: right; line-height: 1.7; }
-.hint kbd { margin: 0 1px; }
+/* Key hints: a "?" button in the footer; the panel slides up above it. */
+.hints-wrap { position: relative; display: inline-flex; }
+.hint-btn {
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--surface-2); color: var(--muted); font-size: 13px; font-weight: 600;
+}
+.hint-btn:hover { background: var(--border); }
+.hint-btn.on { background: var(--accent-soft); color: var(--accent); }
+.hints-panel {
+  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 25;
+  width: max-content; max-width: min(440px, calc(100vw - 36px));
+  padding: 10px 12px; border-radius: 8px;
+  background: var(--toast-bg); color: var(--muted); font-size: 12px;
+  opacity: 0; transform: translateY(8px); pointer-events: none; visibility: hidden;
+  transition: opacity 0.18s, transform 0.18s, visibility 0s 0.18s;
+}
+.hints-panel.open { opacity: 1; transform: translateY(0); pointer-events: auto; visibility: visible; transition-delay: 0s; }
+.hints-grid { display: grid; grid-template-columns: auto 1fr; gap: 5px 10px; align-items: center; }
+.hints-grid kbd { justify-self: start; white-space: nowrap; }
+.hints-grid span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hints-code { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 
 /* Project picker */
 .chip-wrap { position: relative; }
@@ -267,7 +287,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .count { margin-left: auto; font-size: 12px; color: var(--muted); }
 
 .results { flex: 1; overflow-y: auto; padding: 4px 6px 6px; }
-.sfoot { flex: none; display: flex; justify-content: flex-end; padding: 5px 14px 7px; border-top: 1px solid var(--border); }
+.sfoot { flex: none; display: flex; justify-content: flex-end; padding: 5px 14px 6px; border-top: 1px solid var(--border); }
 .row {
   display: grid; grid-template-columns: 22px 1fr auto; gap: 2px 10px; align-items: center;
   padding: 6px 8px; border-radius: 6px; cursor: pointer;
@@ -278,6 +298,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .row .l1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .row .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row .b { grid-column: 2 / 4; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-del { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--danger); white-space: nowrap; }
 .row .meta { font-size: 12px; color: var(--muted); white-space: nowrap; text-align: right; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 .nothing { padding: 30px 20px; text-align: center; color: var(--muted); }
 .nothing p { margin: 0 0 12px; overflow-wrap: anywhere; }
@@ -288,7 +309,9 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
   display: flex; flex-direction: column; gap: 10px; padding: 10px 18px 12px;
 }
 .edit-top { display: flex; align-items: center; gap: 8px; }
-.edit-top .title { font-weight: 600; margin-right: auto; }
+.edit-top .title { font-weight: 600; margin-right: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edit-top > * { flex: none; }
+.edit-top > .title { flex: 0 1 auto; }
 .del-ask { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--danger); }
 .edit-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .edit .grow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -357,3 +380,6 @@ code.mono-line { background: none; padding: 0; }
 .empty-b { color: var(--muted); }
 .edit-foot code.ic { font-size: 11px; }
 .offscreen { position: fixed; left: -9999px; top: 0; opacity: 0; }
+
+/* Linux: no transparent window, so square corners with a normal border (never a black edge). */
+.platform-linux #app { border: 1px solid var(--border-strong); }

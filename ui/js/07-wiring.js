@@ -8,7 +8,6 @@ function render() {
   renderHeader();
   const view = $('#view');
   view.innerHTML = UI.view === 'capture' ? renderCapture() : UI.view === 'search' ? renderSearch() : renderSettings();
-  view.querySelectorAll('textarea[data-grow]').forEach(autosize);
   if (UI.view === 'search') renderResults();
   updateDraftTag();
   renderBanners();
@@ -105,6 +104,10 @@ const ACTS = {
   record: () => startRecording(),
   'record-cancel': () => cancelRecording(),
   'reset-window': () => resetWindowPos(),
+  'toggle-hints': () => toggleHints(),
+  'row-del-yes': () => deleteResult(),
+  'row-del-no': () => { cancelDeleteResult(); $('#q')?.focus(); },
+  'copy-show-cmd': el => copyText('jot --show').then(() => notify('Copied')).catch(() => notify("Couldn't copy to the clipboard.", true)),
   'toggle-hide': () => { S.settings.hideAfterSave = !S.settings.hideAfterSave; save(); render(); },
   'toggle-autostart': () => toggleAutostart(),
   theme: el => setTheme(el.dataset.theme),
@@ -120,7 +123,7 @@ const ACTS = {
 
 const INPUTS = {
   'draft-a': el => { UI.draft.a = el.value; draftChanged(); },
-  'draft-b': el => { UI.draft.b = el.value; autosize(el); draftChanged(); },
+  'draft-b': el => { UI.draft.b = el.value; draftChanged(); },
   'draft-url': el => {
     UI.draft.url = el.value;
     if (UI.urlError && (!el.value.trim() || isHttpUrl(el.value))) { UI.urlError = false; render(); }
@@ -161,9 +164,6 @@ document.addEventListener('click', e => {
 document.addEventListener('mousedown', e => {
   // Clicking outside the picker closes it.
   if (UI.picker && !e.target.closest('.chip-wrap')) closePicker(false);
-  // A press on the header strip starts a window drag (Tauri handles the drag itself);
-  // tell Rust so the position is remembered once the move settles.
-  if (e.button === 0 && e.detail === 1 && e.target.hasAttribute?.('data-tauri-drag-region')) call('drag_started');
 });
 
 document.addEventListener('input', e => {
@@ -229,9 +229,34 @@ function onKey(e) {
   }
   if (e.altKey && !ctrl) { e.preventDefault(); return; }
 
+  // F1 or "?": key hints for Capture and Search.
+  if (k === 'F1') {
+    e.preventDefault();
+    if ((UI.view === 'capture' || UI.view === 'search') && !UI.edit) toggleHints();
+    return;
+  }
+
+  // Delete from the results: "Delete? Yes · Cancel" on the row. Enter or Y confirms; Esc or N cancels.
+  if (UI.search.confirmDel && UI.view === 'search' && !UI.edit && !ctrl && !e.altKey) {
+    if (k === 'Enter' || k === 'y' || k === 'Y') { e.preventDefault(); deleteResult(); return; }
+    if (k === 'Escape' && !S.settings.showHints) { e.preventDefault(); cancelDeleteResult(); return; }
+    if (k === 'n' || k === 'N') { e.preventDefault(); cancelDeleteResult(); return; }
+    if (k !== 'Escape' && k !== 'Shift') cancelDeleteResult();
+  }
+  if (k === 'Delete' && !ctrl && !e.altKey && !e.shiftKey && UI.view === 'search' && !UI.edit && UI.search.results.length) {
+    // In the search box, Del only asks once there's nothing after the cursor to delete.
+    const inBox = active?.id === 'q';
+    if (!inBox || (active.selectionStart === active.value.length && active.selectionEnd === active.value.length)) {
+      e.preventDefault();
+      askDeleteResult();
+      return;
+    }
+  }
+
   if (k === 'Escape') {
     e.preventDefault();
-    if (UI.picker) closePicker();
+    if (S.settings.showHints && (UI.view === 'capture' || UI.view === 'search') && !UI.edit) toggleHints(false);
+    else if (UI.picker) closePicker();
     else if (UI.edit && UI.edit.confirmDelete) cancelDelete();
     else if (UI.edit && UI.edit.mode === 'edit') viewMode();
     else if (UI.edit) closeEdit();

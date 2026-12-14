@@ -19,12 +19,14 @@ function renderSettings() {
         : `<button class="kbd-btn" data-act="record" title="Change shortcut">${esc(st.hotkey || s.hotkey)}</button><button class="link-btn" data-act="record">Change</button>`}
     </div>
     ${st.hotkeyError ? `<div class="msg-line err">${esc(st.hotkeyError)}</div>` : ''}
+    ${st.hotkeyError && st.platform === 'linux' ? `<div class="set-row"><div class="what">Command for your desktop shortcut</div>
+      <code class="ic">jot --show</code><button class="btn small" data-act="copy-show-cmd">Copy</button></div>` : ''}
 
     <h2>Behaviour</h2>
     <div class="set-row"><div class="what">Hide after saving</div>${sw('toggle-hide', s.hideAfterSave, 'Hide after saving')}</div>
-    <div class="set-row"><div class="what">Start with Windows</div>${sw('toggle-autostart', !!st.autostart, 'Start with Windows')}</div>
-    <div class="set-row"><div class="what">Window position<small>${s.windowPos ? 'Opens where you last dragged it.' : 'Opens in the middle of the screen the mouse is on.'}</small></div>
-      <button class="btn small" data-act="reset-window"${s.windowPos ? '' : ' disabled'}>Reset window position</button></div>
+    <div class="set-row"><div class="what">${esc(autostartLabel())}</div>${sw('toggle-autostart', !!st.autostart, autostartLabel())}</div>
+    <div class="set-row"><div class="what">Window position and size<small>${s.windowBounds ? 'Opens where and how big you last left it.' : 'Opens at the default size in the middle of the screen the mouse is on.'}</small></div>
+      <button class="btn small" data-act="reset-window"${s.windowBounds ? '' : ' disabled'}>Reset window position</button></div>
     <div class="set-row"><div class="what">Theme</div>
       <span class="seg">${THEMES.map(t => `<button class="${s.theme === t ? 'on' : ''}" data-act="theme" data-theme="${t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join('')}</span>
     </div>
@@ -77,7 +79,7 @@ function comboFromEvent(e) {
   if (e.ctrlKey) mods.push('Ctrl');
   if (e.altKey) mods.push('Alt');
   if (e.shiftKey) mods.push('Shift');
-  if (e.metaKey) mods.push('Win');
+  if (e.metaKey) mods.push(UI.status.platform === 'linux' ? 'Super' : 'Win');
   let key = null;
   const c = e.code;
   if (/^Key[A-Z]$/.test(c)) key = c.slice(3);
@@ -109,14 +111,14 @@ function recorderKey(e) {
   if (MOD_KEYS.includes(e.key) || !key) {
     UI.recording.preview = mods.join('+');
     if (!key && !MOD_KEYS.includes(e.key)) {
-      notify('Use a letter, number, F-key or Space, with Ctrl, Alt or Win.', true);
+      notify('Use a letter, number, F-key or Space, with Ctrl, Alt or ' + (UI.status.platform === 'linux' ? 'Super' : 'Win') + '.', true);
     }
     render();
     return;
   }
   if (!mods.some(m => m !== 'Shift')) {
     UI.recording.preview = '';
-    notify('Add Ctrl, Alt or Win, so the shortcut doesn\'t get in the way of typing.', true);
+    notify(`Add Ctrl, Alt or ${UI.status.platform === 'linux' ? 'Super' : 'Win'}, so the shortcut doesn't get in the way of typing.`, true);
     render();
     return;
   }
@@ -167,10 +169,15 @@ function toggleAutostart() {
     .catch(err => notify(String(err), true));
 }
 
-/** Forget the dragged position: the window centres on the mouse's monitor again. */
+/** "Start with Windows" on Windows, "Start at login" elsewhere. */
+function autostartLabel() {
+  return UI.status.platform && UI.status.platform !== 'windows' ? 'Start at login' : 'Start with Windows';
+}
+
+/** Forget the saved position and size: the window centres at the default size on the mouse's monitor. */
 function resetWindowPos() {
   call('reset_window_pos');
-  S.settings.windowPos = null;
+  S.settings.windowBounds = null;
   save();
   render();
   notify('Window position reset');

@@ -17,6 +17,8 @@
   applyTheme();
 
   try { UI.status = (await call('get_status')) || {}; } catch { UI.status = {}; }
+  // Platform tweaks are CSS only (e.g. square corners with a border on Linux).
+  if (UI.status.platform) document.documentElement.classList.add('platform-' + UI.status.platform);
   render();
 
   // The window was shown (hotkey, tray or second launch).
@@ -39,9 +41,9 @@
     if (p && p.view === 'settings') showView('settings'); else focusView();
   });
 
-  // The window was dragged (x, y) or its saved position was dropped (null).
-  onEvent('jot:window-pos', pos => {
-    S.settings.windowPos = cleanWindowPos(pos);
+  // The window was moved or resized ({x, y, w, h}), or its saved bounds were dropped (null).
+  onEvent('jot:window-bounds', b => {
+    S.settings.windowBounds = cleanWindowBounds(b);
     save();
     if (UI.view === 'settings') render();
   });
@@ -68,6 +70,8 @@
   // The shortcut couldn't be registered: say so in Settings straight away.
   if (UI.status.hotkeyError) {
     call('show_window', { view: 'settings' });
+  } else if (UI.status.showOnStart) {
+    call('show_window'); // started with --show
   }
 
   if (!TAURI) focusMain();

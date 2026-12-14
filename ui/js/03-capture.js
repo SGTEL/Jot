@@ -26,15 +26,13 @@ function renderCapture() {
     </div>` : ''}
     <div class="grow">
       <label class="lbl" for="f-b">${esc(KIND[k].second)}</label>
-      <textarea id="f-b" class="field" rows="1" data-input="draft-b" data-grow="6" spellcheck="true">${esc(d.b)}</textarea>
+      <textarea id="f-b" class="field" data-input="draft-b" spellcheck="true">${esc(d.b)}</textarea>
     </div>
     <div class="foot">
       <button class="btn primary" data-act="save">Save</button>
       <button class="link-btn" id="clear-btn" data-act="clear" title="Clear (Ctrl+Backspace in an empty field)"${hasDraft() ? '' : ' hidden'}>Clear</button>
-      <span class="hints">
-        <span class="hint"><kbd>Enter</kbd> save · <kbd>Alt+Enter</kbd> save and add another · <kbd>Ctrl+P</kbd> project · <kbd>Alt+I/L/R/N</kbd> type · <kbd>Ctrl+Tab</kbd> search</span>
-        <span class="hint">${CODE_HINT}</span>
-      </span>
+      <span class="spacer"></span>
+      ${hintsToggle('capture')}
     </div>
   </div>`;
 }
@@ -55,15 +53,51 @@ function kindPills(current, act) {
   ).join('')}</span>`;
 }
 
-/** Grow a textarea with its content up to `data-grow` lines, then scroll. */
-function autosize(el) {
-  if (!el || !el.dataset.grow) return;
-  const lines = +el.dataset.grow;
-  const cs = getComputedStyle(el);
-  const line = parseFloat(cs.lineHeight) || 20;
-  const pad = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth);
-  el.style.height = 'auto';
-  el.style.height = Math.min(el.scrollHeight + parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth), line * lines + pad) + 'px';
+// ---------- Key hints (folded away behind "?" / F1) ----------
+
+const HINTS = {
+  capture: [
+    ['Enter', 'save'],
+    ['Alt+Enter', 'save and add another'],
+    ['Ctrl+Enter', 'save from any field'],
+    ['Ctrl+P', 'project'],
+    ['Alt+I/L/R/N', 'type'],
+    ['Ctrl+Tab', 'search (or Tab in an empty form)'],
+    ['Ctrl+Backspace', 'clear (in an empty field)'],
+    ['Esc', 'hide'],
+  ],
+  search: [
+    ['↑ ↓', 'move'],
+    ['Enter', 'open'],
+    ['Ctrl+Enter', 'open link'],
+    ['Del', 'delete'],
+    ['Alt+I/L/R/N', 'filter by type'],
+    ['Tab', 'capture'],
+    ['Esc', 'hide'],
+  ],
+};
+
+/** The "?" button and the hints panel above it, for one view. */
+function hintsToggle(view) {
+  const open = S.settings.showHints;
+  const rows = HINTS[view].map(([k, what]) => `<kbd>${esc(k)}</kbd><span>${esc(what)}</span>`).join('');
+  return `<span class="hints-wrap">
+    <div class="hints-panel${open ? ' open' : ''}" aria-hidden="${!open}">
+      <div class="hints-grid">${rows}</div>
+      ${view === 'capture' ? `<div class="hints-code">${CODE_HINT}</div>` : ''}
+    </div>
+    <button class="hint-btn${open ? ' on' : ''}" data-act="toggle-hints" title="Key hints (F1)" aria-label="Key hints" aria-expanded="${open}">?</button>
+  </span>`;
+}
+
+/** Open or close the hints panel. Done on the live DOM so it slides rather than jumps. */
+function toggleHints(force) {
+  const open = typeof force === 'boolean' ? force : !S.settings.showHints;
+  if (open === S.settings.showHints) return;
+  S.settings.showHints = open;
+  save();
+  document.querySelectorAll('.hints-panel').forEach(el => { el.classList.toggle('open', open); el.setAttribute('aria-hidden', String(!open)); });
+  document.querySelectorAll('.hint-btn').forEach(el => { el.classList.toggle('on', open); el.setAttribute('aria-expanded', String(open)); });
 }
 
 function focusMain() {

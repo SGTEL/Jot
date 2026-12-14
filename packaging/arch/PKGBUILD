@@ -1,0 +1,42 @@
+# Jot for Arch Linux, built from this source tree.
+# Usage: cd packaging/arch && makepkg -si
+pkgname=jot
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Capture project knowledge the moment it happens"
+arch=('x86_64')
+license=('unknown')
+# xdotool provides libxdo, which Tauri's Linux menu code links against.
+depends=('webkit2gtk-4.1' 'gtk3' 'libayatana-appindicator' 'xdotool')
+makedepends=('rust' 'cargo' 'base-devel')
+options=('!debug')
+source=('jot.desktop')
+sha256sums=('SKIP')
+
+# The project root: two folders up from this PKGBUILD.
+_root() { realpath "$startdir/../.."; }
+
+prepare() {
+  # The Tauri CLI. Uses an installed one (e.g. the `cargo-tauri` package) if there is one.
+  if ! command -v cargo-tauri >/dev/null 2>&1; then
+    cargo install tauri-cli --version '^2' --locked --root "$srcdir/tauri-cli"
+  fi
+}
+
+build() {
+  export PATH="$srcdir/tauri-cli/bin:$PATH"
+  cd "$(_root)/src-tauri"
+  cargo tauri build --no-bundle
+}
+
+package() {
+  local root icons
+  root="$(_root)"
+  icons="$root/src-tauri/icons"
+  install -Dm755 "$root/src-tauri/target/release/jot" "$pkgdir/usr/bin/jot"
+  install -Dm644 "$srcdir/jot.desktop" "$pkgdir/usr/share/applications/jot.desktop"
+  install -Dm644 "$icons/32x32.png"       "$pkgdir/usr/share/icons/hicolor/32x32/apps/jot.png"
+  install -Dm644 "$icons/64x64.png"       "$pkgdir/usr/share/icons/hicolor/64x64/apps/jot.png"
+  install -Dm644 "$icons/128x128.png"     "$pkgdir/usr/share/icons/hicolor/128x128/apps/jot.png"
+  install -Dm644 "$icons/128x128@2x.png"  "$pkgdir/usr/share/icons/hicolor/256x256/apps/jot.png"
+}

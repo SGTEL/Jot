@@ -30,6 +30,7 @@ function hay(e) {
 
 function runSearch() {
   searchPending = false;
+  UI.search.confirmDel = null;
   const f = UI.search;
   const terms = parseQuery(f.q);
   const cur = currentProject();
@@ -123,7 +124,7 @@ function renderSearch() {
       <span class="count" id="count"></span>
     </div>
     <div class="results" id="results" role="listbox"></div>
-    <div class="sfoot"><span class="hint"><kbd>↑↓</kbd> move · <kbd>Enter</kbd> open · <kbd>Ctrl+Enter</kbd> open link · <kbd>Tab</kbd> capture</span></div>
+    <div class="sfoot">${hintsToggle('search')}</div>
     ${UI.edit ? renderEdit() : ''}
   </div>`;
 }
@@ -150,7 +151,9 @@ function renderResults() {
     return `<div class="row${i === f.sel ? ' sel' : ''}" data-act="open-entry" data-i="${i}" role="option" aria-selected="${i === f.sel}">
       ${typeIcon(e)}
       <div class="l1"><span class="a">${fmtInline(e.a, terms)}</span>${badge}</div>
-      <span class="meta">${esc(projectName(e.projectId))} · ${esc(relDate(e.t, now))}</span>
+      ${f.confirmDel === e.id
+        ? `<span class="row-del">Delete? <button class="btn small danger" data-act="row-del-yes">Yes</button> · <button class="link-btn" data-act="row-del-no">Cancel</button></span>`
+        : `<span class="meta">${esc(projectName(e.projectId))} · ${esc(relDate(e.t, now))}</span>`}
       ${preview ? `<div class="b">${preview}</div>` : ''}
     </div>`;
   }).join('');
@@ -203,4 +206,33 @@ function toggleKindFilter(k) {
   if (!ks.includes('read')) UI.search.unreadOnly = false;
   UI.search.sel = 0;
   render();
+}
+
+// ---------- Delete from the results ----------
+
+/** Del on a selected result: ask on its row ("Delete? Yes · Cancel"). */
+function askDeleteResult() {
+  searchSync();
+  const e = UI.search.results[UI.search.sel];
+  if (!e) return;
+  UI.search.confirmDel = e.id;
+  renderResults();
+}
+
+function cancelDeleteResult() {
+  if (!UI.search.confirmDel) return;
+  UI.search.confirmDel = null;
+  renderResults();
+}
+
+/** Delete the asked-about entry, then select the next result (or the previous if it was last). */
+function deleteResult() {
+  const e = entryById(UI.search.confirmDel);
+  UI.search.confirmDel = null;
+  if (!e) { renderResults(); return; }
+  S.entries.splice(S.entries.indexOf(e), 1);
+  save();
+  runSearch(); // keeps the same index, clamped to the new last row
+  $('#q')?.focus();
+  notify('Deleted');
 }

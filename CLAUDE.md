@@ -1,6 +1,6 @@
 # Jot
 
-A tiny Windows desktop app for capturing project knowledge the moment it happens. A global hotkey opens a small pop-up where the owner logs an Issue, something Learned, Reading or a Note against a project, then searches it all later. Built with Tauri 2 and a vanilla HTML/CSS/JS frontend.
+A tiny desktop app (Windows, and Linux/Arch) for capturing project knowledge the moment it happens. A global hotkey opens a small pop-up where the owner logs an Issue, something Learned, Reading or a Note against a project, then searches it all later. Built with Tauri 2 and a vanilla HTML/CSS/JS frontend.
 
 It's part of the owner's suite of offline apps (Planner, Budget, Workouts, Piano, Learning App, Lab Goals). These will later be merged into one modular Tauri app, with the Planner at the core and each app as an optional module. Keep Jot self-contained and portable so it can become the suite's capture module.
 
@@ -32,6 +32,8 @@ cargo tauri build    # Windows installer in src-tauri/target/release/bundle/
 
 Rust stable, plus the WebView2 runtime (already on Windows 10/11).
 
+On Arch, see "Building on Arch" in `docs/Requirements.md` (`packaging/arch/PKGBUILD`, `makepkg -si`).
+
 ## Layout
 
 | Path | Contents |
@@ -47,6 +49,7 @@ Rust stable, plus the WebView2 runtime (already on Windows 10/11).
 | `ui/js/06-settings.js` | Settings, shortcut recorder, projects list, export/import |
 | `ui/js/07-wiring.js` | Event delegation and keyboard handling |
 | `ui/js/08-boot.js` | Startup |
+| `packaging/arch/` | `PKGBUILD` and `jot.desktop` for Arch Linux |
 
 The JS files are loaded in name order with plain `<script>` tags and share one global scope.
 
@@ -71,7 +74,7 @@ The JS files are loaded in name order with plain `<script>` tags and share one g
 - The window is created hidden at startup and kept alive, so the hotkey only shows and focuses it. Keep it fast: the target is under 150 ms from keypress to typing.
 - After `show()`, call `set_focus()`. If Windows refuses to bring the window to the front (focus-stealing prevention), use the workaround of briefly toggling always-on-top, and record what worked under Gotchas.
 - Esc closes the innermost layer first (picker, delete prompt, edit mode, edit panel), and only then hides the window. Clicking away does **not** hide it.
-- The header strip is a drag region. The position is saved in `settings.windowPos` when a drag settles (Rust watches `Moved` after the UI calls `drag_started`), and `place_window()` uses it on every show, falling back to the mouse's monitor if it's off-screen.
+- The window is resizable (min 520 × 380) but not maximisable. The header strip is a drag region. Rust saves `settings.windowBounds` 500 ms after the last `Moved`/`Resized` event (`bounds_changed()`), ignoring the moves Jot makes itself (`ignore_moves()`), and `place_window()` uses it on every show. Off-screen or too-big bounds fall back to the default size on the mouse's monitor.
 - If the shortcut can't be registered, say so plainly in Settings and on the tray icon. Never fail silently.
 
 ## Design rules (from the owner)
@@ -102,7 +105,9 @@ The JS files are loaded in name order with plain `<script>` tags and share one g
 - **Quit:** the tray's Quit emits `jot:quit`; the UI flushes its save and calls `quit_app`. Rust exits anyway after 3 seconds.
 - **Alt+Enter:** handled before the Alt+letter shortcuts and always `preventDefault`ed, so it never switches type or beeps.
 - **Single instance:** a dev copy shares the installed app's identifier, so while the installed Jot is running, `cargo tauri dev` just hands over to it and exits. Quit the installed one from the tray first.
-- **Data version:** `DATA_V` (now 2: `settings.windowPos`) exists in both `ui/js/02-store.js` and `src-tauri/src/store.rs`. Bump both together. A file with a newer `v` is loaded read-only and never saved over.
+- **Linux:** keep OS-specific code behind `cfg!(target_os = …)` in Rust (prefer `cfg!` so the Windows build still type-checks it) or `UI.status.platform` / the `platform-<os>` class on `<html>` in the UI. Don't break the Windows build. Shortcuts are registered as `CommandOrControl+…`; the UI reads keys by `event.code`. `jot --show` (single-instance) is the fallback when a desktop blocks global shortcuts. The Linux build hasn't been compiled from this Windows machine yet: build it on Arch before relying on it.
+- **Hints panel:** `settings.showHints`; `toggleHints()` flips the class on the live DOM so it slides. Esc closes it before anything else.
+- **Data version:** `DATA_V` (now 3: `settings.windowBounds`, `settings.showHints`; v2's `windowPos` migrates) exists in both `ui/js/02-store.js` and `src-tauri/src/store.rs`. Bump both together. A file with a newer `v` is loaded read-only and never saved over.
 - **Edit panel modes:** `UI.edit.mode` is `view` (formatted, what Enter opens) or `edit` (text boxes). Esc steps edit → view → results. Alt+I/L/R/N and Ctrl+P only act in edit mode.
 - **Copy:** `copyText()` tries the Clipboard API and falls back to `execCommand('copy')` if that's refused, as it is in some embedded browsers.
 - **Browser preview:** opening `ui/index.html` through a static server works without Tauri. `call()` falls back to a stub that uses sessionStorage, for layout work only.
@@ -119,7 +124,8 @@ The JS files are loaded in name order with plain `<script>` tags and share one g
   - capture and save;
   - search with filters;
   - edit, and delete with its confirm step;
-  - drag, hide and reopen (position kept), and clicking another window leaves Jot showing;
+  - drag, resize, hide and reopen (bounds kept), and clicking another window leaves Jot showing;
+  - the hints panel (? and F1) and Del in Search;
   - settings;
   - light and dark mode.
 - For performance, use the dev-only seed command (2,000 entries) to check that search stays instant.

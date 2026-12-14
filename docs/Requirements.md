@@ -35,7 +35,7 @@ Both happen because writing things down costs too much at that moment. Jot's onl
 - Markdown rendering or rich text. Entries are stored as plain text; the only display formatting is code (see "Code formatting").
 - Images or attachments.
 - Direct integration with Lab Goals or the Learning App (export only; see "Export").
-- macOS and Linux. Build for Windows; don't do anything that blocks other platforms later.
+- macOS. Jot builds for Windows and Linux (Arch); don't do anything that blocks macOS later.
 
 ## Tech
 
@@ -45,7 +45,7 @@ Both happen because writing things down costs too much at that moment. Jot's onl
 - Plugins:
   - `tauri-plugin-global-shortcut`: the hotkey.
   - `tauri-plugin-single-instance`: launching again just shows the existing window.
-  - `tauri-plugin-autostart`: the "Start with Windows" setting.
+  - `tauri-plugin-autostart`: the "Start with Windows" setting ("Start at login" on Linux).
   - `tauri-plugin-opener`: opens reading links in the default browser.
   - `tauri-plugin-dialog`: file pickers for export and import.
   - Tray icon via Tauri's built-in `tray-icon` feature.
@@ -80,18 +80,23 @@ Follow the Learning App's patterns: one global state object `S`, a transient `UI
 
 ## The window
 
-- Frameless, rounded corners, a thin border, about **640 × 440 px**. Not resizable or maximisable.
+- Frameless, with a thin border. Default size **640 × 440 px**.
+  - Windows 11: rounded corners from the system.
+  - Linux: square corners with a normal border. Jot doesn't use a transparent window there, so there's never a black background around it.
+- **Resizable, not maximisable.** Minimum size about **520 × 380 px**. Double-clicking the drag strip doesn't maximise it.
+  - The layout stretches: the results list and the second field grow; the header and footer stay fixed.
+  - Long lines are cut off with an ellipsis rather than overflowing. Code blocks still scroll sideways.
 - Always on top while visible. Not shown in the taskbar.
-- **Position:**
-  - The header strip is a drag region (`data-tauri-drag-region`); the buttons in it stay clickable. Double-clicking the strip does nothing.
-  - When a drag ends, the position is saved in `settings.windowPos` (`{x, y}`, physical pixels) and used every time the window is shown, including after a restart.
-  - With no saved position, the window is centred on the monitor the mouse is on.
-  - If the saved position is off every connected monitor (e.g. a monitor was unplugged), the window is centred on the mouse's monitor and the saved position is cleared.
-  - Settings has "Reset window position".
+- **Position and size:**
+  - The header strip is a drag region (`data-tauri-drag-region`); the buttons in it stay clickable.
+  - After a move or resize ends (debounced), the bounds are saved in `settings.windowBounds` (`{x, y, w, h}`). They're used every time the window is shown, including after a restart. `x` and `y` are physical pixels, so they work across monitors; `w` and `h` are logical pixels, so the window looks the same size at any display scaling.
+  - With no saved bounds, the window is centred at the default size on the monitor the mouse is on.
+  - If the saved bounds are off every connected monitor (e.g. a monitor was unplugged), or bigger than that monitor, the window is centred at the default size on the mouse's monitor and the saved bounds are cleared.
+  - "Reset window position" in Settings resets both position and size.
 - **Created hidden at startup and kept alive.** The hotkey only shows and focuses it, so it appears instantly (target: under 150 ms from keypress to typing).
 - Showing it puts the cursor straight in the main text field of the Capture view.
 - It hides only when you:
-  - press Esc (Esc first closes any open picker, delete prompt or edit panel, then hides);
+  - press Esc (Esc first closes the hints panel, then any open picker, delete prompt or edit panel, then hides);
   - press the hotkey while Jot is in front;
   - save with Enter, Ctrl+Enter or the Save button, when "Hide after saving" is on.
 - Clicking another window doesn't hide it: it stays showing, on top. Pressing the hotkey then brings it forward without changing what's open; pressing it again hides it.
@@ -100,7 +105,10 @@ Follow the Learning App's patterns: one global state object `S`, a transient `UI
 
 ### Hotkey
 
-- Default: **Ctrl+Alt+Space**. Changeable in Settings with a "press the new shortcut" recorder.
+- Default: **Ctrl+Alt+Space** on Windows and Linux. Changeable in Settings with a "press the new shortcut" recorder.
+- Stored as written ("Ctrl+Alt+Space"); registered as `CommandOrControl+…`. The Windows key is "Win" on Windows and "Super" on Linux.
+- **`--show`:** starting `jot --show` while Jot is running asks the running copy (through the single-instance plugin) to show and focus its window. If it isn't running, it starts and shows the window.
+- **Linux:** many desktops (most Wayland sessions) don't let apps set global shortcuts. If registering fails on Linux, Settings says: "Your desktop doesn't let apps set global shortcuts (common on Wayland). Add a shortcut in your desktop settings that runs: jot --show", with a Copy button for `jot --show`.
 - If registering the shortcut fails (another app has it), show the tray icon with a warning dot, open Settings at startup, and say plainly: "Ctrl+Alt+Space is already used by another app. Choose a different shortcut."
 
 ### Tray
@@ -109,16 +117,23 @@ Left-click opens the pop-up. The right-click menu:
 
 - Open Jot
 - Settings
-- Start with Windows ✓
+- Start with Windows ✓ ("Start at login" on Linux)
+
+"Open Jot" stays first: on Linux, left-clicking a tray icon often does nothing.
 - Quit
 
 ## Data
 
-Stored in one file: `%APPDATA%\<identifier>\jot.json`. Settings live in the same file.
+Stored in one file, `jot.json`, in Tauri's app-data folder for the identifier `com.suite.jot` (no hard-coded paths):
+
+- Windows: `%APPDATA%\com.suite.jot\jot.json`
+- Linux: `~/.local/share/com.suite.jot/jot.json`
+
+Settings live in the same file.
 
 ```json
 {
-  "v": 2,
+  "v": 3,
   "projects": [
     { "id": "p-k3j9x", "name": "Homelab", "archived": false, "created": 1765700000000 }
   ],
@@ -142,7 +157,8 @@ Stored in one file: `%APPDATA%\<identifier>\jot.json`. Settings live in the same
     "theme": "auto",
     "lastProjectId": "p-k3j9x",
     "lastKind": "issue",
-    "windowPos": { "x": 1200, "y": 300 }
+    "windowBounds": { "x": 1200, "y": 300, "w": 640, "h": 440 },
+    "showHints": false
   }
 }
 ```
@@ -195,12 +211,12 @@ Top to bottom:
    - Reading: "What is it?"
    - Note: "Note"
 4. **URL field**: only for Reading. A pasted URL is checked (http/https).
-5. **Second field** (multi-line, optional, grows up to about 6 lines and then scrolls). The label depends on the type:
+5. **Second field** (multi-line, optional, fills the space down to the footer and grows with the window, then scrolls). The label depends on the type:
    - Issue: "Fix (leave empty if it's still open)"
    - Learned: "Detail"
    - Reading: "Why read it"
    - Note: "More"
-6. **Footer**: a "Save" button, and two hint lines: `Enter save · Alt+Enter save and add another · Ctrl+P project · Alt+I/L/R/N type · Ctrl+Tab search` and "Use `backticks` for commands, ``` for blocks".
+6. **Footer**: a "Save" button, "Clear" (when there's a draft), and a small "?" button for the key hints (see "Key hints").
 
 ### Keys
 
@@ -217,6 +233,15 @@ Top to bottom:
 - The form clears. The project and type stay as they were.
 - If "Hide after saving" is on (and it wasn't Alt+Enter), the window hides straight away, with no notification.
 - Otherwise a notification shows: "Saved · Homelab · Issue (open)".
+
+## Key hints
+
+- The footer of Capture and Search has a small "?" button. It, or **F1**, toggles a compact hints panel that slides up above the footer.
+- It shows the hints for the current view only:
+  - Capture: Enter save · Alt+Enter save and add another · Ctrl+Enter save from any field · Ctrl+P project · Alt+I/L/R/N type · Ctrl+Tab search (or Tab in an empty form) · Ctrl+Backspace clear · Esc hide, plus "Use `backticks` for commands, ``` for blocks".
+  - Search: ↑↓ move · Enter open · Ctrl+Enter open link · Del delete · Alt+I/L/R/N filter by type · Tab capture · Esc hide.
+- Open or closed is remembered in `settings.showHints` (default: closed).
+- Esc closes the panel first, before anything else.
 
 ## Notifications
 
@@ -254,7 +279,8 @@ There's no undo. Short messages use one quiet notification:
   - Ctrl+Enter, on a Reading entry, opens its URL in the browser.
   - **Tab** or **Shift+Tab** in the search box goes back to Capture, with the cursor in the main line. Unsaved Capture text is still there. The filter chips are reached by mouse.
   - Ctrl+Tab also switches either way.
-- **Footer hint:** `↑↓ move · Enter open · Ctrl+Enter open link · Tab capture`.
+  - **Del**, with a result selected, asks on that row: "Delete? Yes · Cancel". Enter or Y deletes; Esc or N cancels. In the search box, Del only asks when there's nothing after the cursor to delete. After deleting, the next result is selected (or the previous one if it was the last), and "Deleted" shows.
+- **Footer:** a small "?" button for the key hints.
 - **Empty results:** "Nothing matches "<text>"." with a button: "Capture it as a new Note" (Ctrl+Enter). It switches to Capture with the search text filled into the main line.
 
 ### Edit panel
@@ -305,8 +331,8 @@ Opened from the tray, or with a gear icon in the window corner. It's another vie
 
 - **Shortcut:** the recorder ("Press the new shortcut…"), validated, then re-registered straight away.
 - **Hide after saving:** on/off. (Alt+Enter never hides.)
-- **Window position:** "Reset window position" forgets the dragged position and centres the window on the mouse's monitor.
-- **Start with Windows:** on/off.
+- **Window position and size:** "Reset window position" forgets the saved position and size, and centres the window at the default size on the mouse's monitor.
+- **Start with Windows** ("Start at login" on Linux): on/off.
 - **Theme:** auto / light / dark.
 - **Projects:** a list where you can rename, archive or unarchive, and delete. Delete is only allowed for a project with no entries; otherwise the button says "Archive instead".
 - Settings and import/export results show as notifications.
@@ -355,6 +381,46 @@ Match the rest of the suite (Planner, Learning App).
 20. Alt+Enter three times in a row (typing a new line each time): three entries are saved, the window stays open, the project and type stay, the cursor is back in the main line, and no type shortcut or beep fires.
 21. Type a draft, Ctrl+Tab to Search, then Tab: back in Capture with the draft and the cursor in the main line. The same with Shift+Tab.
 22. Notifications: a small pill bottom-right, fades out after about 1.8 s, a new one replaces the old; readable in light and dark mode.
+23. Key hints: "?" and F1 toggle the panel in Capture and Search, each showing its own hints. Esc closes it first. Close and reopen Jot (and restart it): the panel is open or closed as it was left.
+24. In Search, select a result and press Del: the row asks "Delete? Yes · Cancel". N or Esc keeps it; Del then Y (or Enter) deletes it, selects the next result, and "Deleted" shows. Deleting the last row selects the one before.
+25. Resize Jot, move it, then quit and restart: the same size and place come back. It can't be made smaller than about 520 × 380; the second field and results list grow with it; double-clicking the strip doesn't maximise it.
+26. With saved bounds on a second monitor, unplug it and show Jot: it's centred at the default size on the mouse's monitor, and the saved bounds are cleared.
+27. Windows: everything above still works as before (rounded corners, hotkey, tray).
+28. Arch: `makepkg -si` in `packaging/arch` installs `/usr/bin/jot`, the launcher and the icons. `jot --show` shows the running copy, or starts it. If the global shortcut can't be registered, Settings explains it and offers to copy `jot --show`. The window has square corners and no black edge.
+
+## Building on Arch
+
+1. Install the build tools and libraries:
+
+   ```
+   sudo pacman -S --needed base-devel rust webkit2gtk-4.1 gtk3 libayatana-appindicator xdotool
+   ```
+
+   (`rustup` works instead of `rust`. The PKGBUILD installs the Tauri CLI into its build folder if `cargo-tauri` isn't already installed.)
+
+2. Build and install from the project:
+
+   ```
+   cd packaging/arch
+   makepkg -si
+   ```
+
+   This runs `cargo tauri build --no-bundle` and installs `/usr/bin/jot`, `/usr/share/applications/jot.desktop` and the icons under `/usr/share/icons/hicolor`. Your data is in `~/.local/share/com.suite.jot/`.
+
+3. Start Jot from the app launcher (it runs `jot --show`), and turn on "Start at login" in Settings.
+
+4. If Settings says your desktop doesn't let apps set global shortcuts, add a desktop shortcut that runs `jot --show`:
+   - **KDE Plasma:** System Settings → Keyboard → Shortcuts → Add New → Command or Script. Command `jot --show`, then set the key (e.g. Ctrl+Alt+Space).
+   - **GNOME:** Settings → Keyboard → View and Customise Shortcuts → Custom Shortcuts → +. Name "Jot", command `jot --show`, then set the key.
+   - **Hyprland:** add to `~/.config/hypr/hyprland.conf`:
+
+     ```
+     bind = CTRL ALT, SPACE, exec, jot --show
+     ```
+
+     Optionally keep it floating: `windowrulev2 = float, title:^(Jot)$`.
+
+5. **GNOME tray:** GNOME has no tray by default. Install and enable the "AppIndicator and KStatusNotifierItem Support" extension (`gnome-shell-extension-appindicator`) to see Jot's tray icon.
 
 ## Notes for later (don't build)
 
@@ -366,6 +432,8 @@ Match the rest of the suite (Planner, Learning App).
 
 Choices made where the spec left room. Change them here if they change in the code.
 
+- In Search, Del in the search box only asks to delete when the cursor is at the end of the text (otherwise it deletes text as usual).
+- On Linux the window always uses square corners with a border; detecting whether the compositor supports transparency isn't reliable before the window exists, so the rounded, transparent version isn't attempted.
 - Showing a hidden window always opens Capture (or Settings, from the tray). An open edit panel is closed.
 - Esc in Settings hides the window, like any other view.
 - The "Draft" label sits in the header strip. It appears once the window has been hidden with unsaved text.

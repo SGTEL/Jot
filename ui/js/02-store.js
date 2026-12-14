@@ -2,12 +2,14 @@
 // Saved state (S), temporary state (UI), normalize(), the save queue and undo.
 
 /** Data version. Bump it for any change to the stored shape and add a migration to normalize(). */
-const DATA_V = 2;
+const DATA_V = 3;
+const WIN_DEFAULT = { w: 640, h: 440 };
+const WIN_MIN = { w: 520, h: 380 };
 const DEFAULT_HOTKEY = 'Ctrl+Alt+Space';
 const THEMES = ['auto', 'light', 'dark'];
 
 function defaultSettings() {
-  return { hotkey: DEFAULT_HOTKEY, hideAfterSave: true, theme: 'auto', lastProjectId: '', lastKind: 'issue', windowPos: null };
+  return { hotkey: DEFAULT_HOTKEY, hideAfterSave: true, theme: 'auto', lastProjectId: '', lastKind: 'issue', windowBounds: null, showHints: false };
 }
 function emptyData() {
   return { v: DATA_V, projects: [], entries: [], settings: defaultSettings() };
@@ -23,7 +25,7 @@ const UI = {
   draftLabel: false,             // the window was hidden with unsaved text
   urlError: false,
   picker: null,                  // { target: 'capture' | 'edit', q, sel }
-  search: { q: '', scope: 'current', kinds: [], openOnly: false, unreadOnly: false, archived: false, more: false, sel: 0, results: [], total: 0 },
+  search: { q: '', scope: 'current', kinds: [], openOnly: false, unreadOnly: false, archived: false, more: false, sel: 0, results: [], total: 0, confirmDel: null },
   edit: null,                    // { id, mode, changed, scrollTop, aError, urlError, confirmDelete, blocks }
   status: {},                    // from get_status
   banners: { unreadable: null, blocked: null, saveError: null },
@@ -40,6 +42,8 @@ function normalize(raw) {
 
   // Migrations, oldest first.
   // v1 → v2: settings.windowPos added. Nothing to convert: it starts empty (centre on the mouse's monitor).
+  // v2 → v3: settings.windowPos {x, y} becomes settings.windowBounds {x, y, w, h} at the default size;
+  //          settings.showHints added (closed). Both are handled where settings are read below.
 
   const pids = new Set();
   for (const p of Array.isArray(raw.projects) ? raw.projects : []) {
@@ -85,15 +89,20 @@ function normalize(raw) {
   d.settings.theme = THEMES.includes(s.theme) ? s.theme : 'auto';
   d.settings.lastProjectId = typeof s.lastProjectId === 'string' && pids.has(s.lastProjectId) ? s.lastProjectId : '';
   d.settings.lastKind = KINDS.includes(s.lastKind) ? s.lastKind : 'issue';
-  d.settings.windowPos = cleanWindowPos(s.windowPos);
+  d.settings.windowBounds = cleanWindowBounds(s.windowBounds || (s.windowPos ? { ...s.windowPos, ...WIN_DEFAULT } : null));
+  d.settings.showHints = s.showHints === true;
   return d;
 }
 
-/** A saved window position: whole pixel {x, y}, or null. */
-function cleanWindowPos(p) {
-  if (!p || typeof p !== 'object') return null;
-  const x = num(p.x, NaN), y = num(p.y, NaN);
-  return Number.isFinite(x) && Number.isFinite(y) ? { x: Math.round(x), y: Math.round(y) } : null;
+/**
+ * Saved window bounds, or null. x and y are physical pixels (they place the window across
+ * monitors); w and h are logical pixels (the same apparent size at any display scaling).
+ */
+function cleanWindowBounds(b) {
+  if (!b || typeof b !== 'object') return null;
+  const [x, y, w, h] = [b.x, b.y, b.w, b.h].map(v => num(v, NaN));
+  if (![x, y, w, h].every(Number.isFinite)) return null;
+  return { x: Math.round(x), y: Math.round(y), w: Math.max(WIN_MIN.w, Math.round(w)), h: Math.max(WIN_MIN.h, Math.round(h)) };
 }
 
 /** Find or create the "Unsorted" project in a project list. */
