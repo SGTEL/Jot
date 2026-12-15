@@ -109,7 +109,7 @@ function renderSearch() {
       <div class="sbox">
         ${renderScope()}
         ${icon('search')}
-        <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Search everything"
+        <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Search"
           value="${esc(f.q)}" data-input="search-q" data-enter="open-selected" aria-label="Search">
       </div>
     </div>

@@ -40,7 +40,7 @@ Code blocks get a **Copy** button when you view the entry.
 
 ### Keyboard
 
-Press **?** or **F1** in the window to show these at any time.
+Press **F1**, or click **?** in the bottom-right corner, to show the keys for the view you're in.
 
 **Capture**
 
@@ -53,6 +53,7 @@ Press **?** or **F1** in the window to show these at any time.
 | `Alt+I` / `Alt+L` / `Alt+R` / `Alt+N` | Issue / Learned / Reading / Note |
 | `Ctrl+P` | Change project (type to filter, or create a new one) |
 | `Ctrl+Tab` | Switch to Search (or `Tab` from an empty form) |
+| `Ctrl+Backspace` | Clear the form (in an empty field) |
 | `Esc` | Close the open panel, then hide the window |
 
 **Search**
@@ -63,6 +64,7 @@ Press **?** or **F1** in the window to show these at any time.
 | `Enter` | Open the entry |
 | `Ctrl+Enter` | Open a Reading link in your browser |
 | `Delete` | Delete the selected entry (asks first) |
+| `Alt+I` / `Alt+L` / `Alt+R` / `Alt+N` | Filter by type |
 | `Ctrl+P` | Search the current project or all projects |
 | `Ctrl+Shift+C` | Copy all the results as Markdown |
 | `Tab` or `Ctrl+Tab` | Back to Capture |
@@ -77,10 +79,10 @@ Jot keeps running in the background. To stop it, use **Settings → Quit Jot**, 
 
 | OS | Location |
 |---|---|
-| Windows | `%APPDATA%\<app identifier>\jot.json` |
-| Linux | `~/.local/share/<app identifier>/jot.json` |
+| Windows | `%APPDATA%\com.suite.jot\jot.json` |
+| Linux | `~/.local/share/com.suite.jot/jot.json` |
 
-`<app identifier>` is the `identifier` value in `src-tauri/tauri.conf.json`. **Settings → Data → Open data folder** takes you there.
+**Settings → Data → Open data folder** takes you there.
 
 - Daily backups are kept in `backups/` next to the data file (the newest 14).
 - If the file is ever unreadable, Jot keeps it as `jot.unreadable-<time>.json` and never overwrites it.
@@ -104,6 +106,12 @@ Jot keeps running in the background. To stop it, use **Settings → Quit Jot**, 
 
 No Node.js or npm is needed.
 
+While developing:
+
+- Quit the installed Jot from its tray menu first. Only one copy runs at a time, so `cargo tauri dev` would just open the installed one.
+- `cargo tauri dev` keeps its data in `dev-data/` in the project folder, never in your real data file.
+- `cargo test` in `src-tauri/` checks saving, backups and unreadable files.
+
 ---
 
 ## Building and installing on Arch Linux
@@ -113,13 +121,12 @@ No Node.js or npm is needed.
 ```bash
 sudo pacman -Syu
 sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl \
-  appmenu-gtk-module libappindicator-gtk3 librsvg xdotool rustup
+  appmenu-gtk-module libayatana-appindicator librsvg xdotool rustup
 rustup default stable
 ```
 
-This is the package list from Tauri's own Linux prerequisites, plus `rustup`.
+This is based on Tauri's own Linux prerequisites, plus `rustup`. `libayatana-appindicator` gives Jot its tray icon.
 
-- If pacman can't find `libappindicator-gtk3`, install `libayatana-appindicator` instead. Either one gives Jot its tray icon.
 - If you already have the `rust` package installed, keep it and skip the `rustup` lines.
 
 ### 2. Option A: install it as a package (recommended)
@@ -127,7 +134,7 @@ This is the package list from Tauri's own Linux prerequisites, plus `rustup`.
 The repo includes a `PKGBUILD` that builds Jot and installs it system-wide:
 
 ```bash
-git clone <this repo's URL> jot
+git clone https://github.com/SGTEL/Jot.git jot
 cd jot/packaging/arch
 makepkg -si
 ```
@@ -143,14 +150,14 @@ To remove it later: `sudo pacman -R jot`.
 
 ```bash
 cargo install tauri-cli --version "^2" --locked
-git clone <this repo's URL> jot
+git clone https://github.com/SGTEL/Jot.git jot
 cd jot
 cargo tauri dev                 # run it while developing
 cargo tauri build --no-bundle   # just build the program
 ./src-tauri/target/release/jot  # run it
 ```
 
-`cargo tauri build` without `--no-bundle` also makes an AppImage and a .deb in `src-tauri/target/release/bundle/`. On Arch, the AppImage is the one to use.
+Keep `--no-bundle`: the only installer set up is the Windows one.
 
 ### 3. Set up the shortcut
 
@@ -168,10 +175,10 @@ If Jot is already running, this opens its window. If it isn't, it starts Jot. (W
 |---|---|
 | **KDE Plasma** | System Settings → Keyboard → Shortcuts → **Add New** → *Command or Script* → `jot --show` → set `Ctrl+Alt+Space` |
 | **GNOME** | Settings → Keyboard → **View and Customise Shortcuts** → Custom Shortcuts → **+** → command `jot --show` |
-| **Hyprland** | Add to `~/.config/hypr/hyprland.conf`: `bind = CTRL ALT, SPACE, exec, jot --show` |
+| **Hyprland** | Add to `~/.config/hypr/hyprland.conf`: `bind = CTRL ALT, SPACE, exec, jot --show`. To keep it floating: `windowrulev2 = float, title:^(Jot)$` |
 | **Sway** | Add to `~/.config/sway/config`: `bindsym Ctrl+Mod1+space exec jot --show` |
 
-You can turn on **Start with Windows/login** in Jot's Settings, so it's always running in the background.
+You can turn on **Start at login** in Jot's Settings, so it's always running in the background.
 
 ### 4. Tray icon
 
@@ -179,7 +186,7 @@ You can turn on **Start with Windows/login** in Jot's Settings, so it's always r
 - **GNOME:** needs the **AppIndicator and KStatusNotifierItem Support** extension.
 - **Hyprland / Sway:** needs a bar with a tray, e.g. Waybar with the `tray` module.
 
-On many Linux desktops, clicking the tray icon only opens its menu. Use **Open Jot** in that menu.
+On many Linux desktops, clicking the tray icon only opens its menu. Use **Open Jot** in that menu. With no tray at all, you can still stop Jot from **Settings → Quit Jot**.
 
 ### Troubleshooting on Linux
 
@@ -187,7 +194,7 @@ On many Linux desktops, clicking the tray icon only opens its menu. Use **Open J
 |---|---|
 | The build fails mentioning `webkit2gtk-4.1` or `javascriptcoregtk-4.1` | Check step 1 ran fully: `pacman -Q webkit2gtk-4.1` |
 | The window is blank or white (common on NVIDIA) | Run `WEBKIT_DISABLE_DMABUF_RENDERER=1 jot`. If that fixes it, add the variable to your shortcut or launcher. |
-| A black box around the window instead of rounded corners | Your desktop doesn't support transparent windows. Jot should fall back to square corners; please report it if it doesn't. |
+| A black edge around the window | This shouldn't happen: on Linux, Jot uses square corners and no transparency. Please report it. |
 | The shortcut does nothing | You're probably on Wayland: set up `jot --show` as in step 3. Check `echo $XDG_SESSION_TYPE` |
 | No tray icon | See step 4. Jot still works through the shortcut. |
 
@@ -199,7 +206,7 @@ On many Linux desktops, clicking the tray icon only opens its menu. Use **Open J
 src-tauri/        Rust: window, tray, shortcut, saving and loading
 ui/               The interface: index.html, app.css, js/ (loaded in name order)
 packaging/arch/   PKGBUILD for Arch Linux
-docs/             Requirements.md, the full behaviour spec
+docs/             Requirements.md, the full behaviour spec and acceptance checks
 CLAUDE.md         Notes for AI-assisted development
 ```
 

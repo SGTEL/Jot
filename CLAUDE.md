@@ -32,7 +32,7 @@ cargo tauri build    # Windows installer in src-tauri/target/release/bundle/
 
 Rust stable, plus the WebView2 runtime (already on Windows 10/11).
 
-On Arch, see "Building on Arch" in `docs/Requirements.md` (`packaging/arch/PKGBUILD`, `makepkg -si`).
+On Arch, see "Building and installing on Arch Linux" in `README.md` (`packaging/arch/PKGBUILD`, `makepkg -si`).
 
 ## Layout
 

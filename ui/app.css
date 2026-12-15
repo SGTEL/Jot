@@ -240,8 +240,13 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .cap { display: flex; flex-direction: column; gap: 12px; height: 100%; padding: 14px 18px 12px; }
 .cap-top { display: flex; align-items: center; gap: 10px; }
 .cap .grow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.foot { display: flex; align-items: center; gap: 10px; margin-top: auto; }
-.foot .btn.primary { padding: 7px 15px; }
+/* One footer strip for every view. Capture and the edit panel are padded, so theirs reaches back out to the edges. */
+.foot, .sfoot, .edit-foot {
+  flex: none; display: flex; align-items: center; gap: 10px;
+  min-height: 38px; padding: 5px 14px 6px; border-top: 1px solid var(--border);
+}
+.foot, .edit-foot { margin: 0 -18px -12px; }
+.foot .btn.primary { padding: 3px 15px; font-size: 13px; }
 /* Key hints: a "?" button in the footer; the panel slides up above it. */
 .hints-wrap { position: relative; display: inline-flex; }
 .hint-btn {
@@ -318,7 +323,6 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .count { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
 
 .results { flex: 1; overflow-y: auto; padding: 4px 6px 6px; }
-.sfoot { flex: none; display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 5px 14px 6px; border-top: 1px solid var(--border); }
 .row {
   display: grid; grid-template-columns: 22px 1fr auto; gap: 2px 10px; align-items: center;
   padding: 6px 8px; border-radius: 6px; cursor: pointer;
@@ -347,7 +351,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .edit-row { display: flex; align-items: center; gap: 10px; }
 .edit .grow { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .edit .grow textarea { flex: 1; }
-.edit-foot { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.edit-foot { font-size: 12px; color: var(--muted); }
 .edit-foot .keys { flex: none; }
 /* In edit mode a message takes the place of the code hint while it shows. */
 .foot-left { flex: 1; min-width: 0; display: grid; align-items: center; }

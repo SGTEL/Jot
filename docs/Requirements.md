@@ -1,8 +1,8 @@
-# Jot — prototype spec
+# Jot: requirements
 
-A tiny Windows desktop app for capturing project knowledge the moment it happens. One global hotkey opens a small pop-up; you log an issue, something you learned, further reading or a note against a project in a few seconds, and the pop-up disappears. The same pop-up searches everything you've captured.
+How Jot behaves, and the checks it has to pass. This is the only spec: when behaviour changes, change it here. `README.md` covers using and installing Jot; `CLAUDE.md` covers working on the code.
 
-"Jot" is a working name.
+Jot is a tiny desktop app (Windows, and Linux/Arch) for capturing project knowledge the moment it happens. One global hotkey opens a small pop-up; you log an issue, something you learned, further reading or a note against a project in a few seconds, and the pop-up disappears. The same pop-up searches everything you've captured.
 
 ## Why it exists
 
@@ -23,9 +23,9 @@ Both happen because writing things down costs too much at that moment. Jot's onl
 - Tray icon; the app keeps running in the background.
 - Four entry types: Issue, Learned, Reading, Note.
 - Projects (one per entry, last used is the default).
-- Instant search with filters.
+- Instant search with filters, and copying the results as Markdown.
 - Editing, marking issues fixed, marking reading as read, deleting (with a confirm step).
-- Settings: hotkey, behaviour after saving, start with Windows, theme, export/import.
+- Settings: hotkey, behaviour after saving, start with Windows, theme, projects, export/import, quitting.
 - One JSON data file with safe saving and backups.
 
 ### Not in the prototype
@@ -34,12 +34,12 @@ Both happen because writing things down costs too much at that moment. Jot's onl
 - Sync, accounts, network access of any kind.
 - Markdown rendering or rich text. Entries are stored as plain text; the only display formatting is code (see "Code formatting").
 - Images or attachments.
-- Direct integration with Lab Goals or the Learning App (export only; see "Export").
+- Direct integration with Lab Goals or the Learning App (export only; see "Settings").
 - macOS. Jot builds for Windows and Linux (Arch); don't do anything that blocks macOS later.
 
 ## Tech
 
-- **Tauri 2**, Rust backend, Windows (WebView2).
+- **Tauri 2**, Rust backend. The window uses WebView2 on Windows and WebKitGTK on Linux.
 - **Frontend: vanilla HTML, CSS and JS.** No framework, no bundler, no npm runtime dependencies, no CDN. `frontendDist` points straight at the `ui/` folder.
 - Use the Tauri CLI through Cargo (`cargo install tauri-cli`, then `cargo tauri dev` / `cargo tauri build`) so Node isn't needed. If a plugin's JS API would need npm, call it through `window.__TAURI__` (set `app.withGlobalTauri: true`) or wrap it in a Rust command instead.
 - Plugins:
@@ -51,32 +51,7 @@ Both happen because writing things down costs too much at that moment. Jot's onl
   - Tray icon via Tauri's built-in `tray-icon` feature.
 - File reading and writing happen in **Rust commands** (`load_data`, `save_data`, `export_file`, `import_file`), not through the fs plugin, so the safe-save logic lives in one place.
 
-### Suggested layout
-
-```
-jot/
-  src-tauri/
-    src/main.rs        app setup, tray, hotkey, window show/hide
-    src/store.rs       load, save, backups, unreadable-file handling
-    tauri.conf.json
-    capabilities/      minimal permissions
-    icons/
-  ui/
-    index.html
-    app.css
-    js/01-core.js      helpers: esc(), ids, debounce, dates
-    js/02-store.js     state, normalize(), save queue, notification
-    js/03-capture.js
-    js/04-search.js
-    js/05-edit.js
-    js/06-settings.js
-    js/07-wiring.js    event delegation, keyboard
-    js/08-boot.js
-  docs/Requirements.md (this file)
-  CLAUDE.md
-```
-
-Follow the Learning App's patterns: one global state object `S`, a transient `UI` object, render-from-state, and event delegation with `data-act` / `data-input` / `data-change` attributes. No per-element listeners.
+The file layout and coding patterns are in `CLAUDE.md`.
 
 ## The window
 
@@ -101,7 +76,7 @@ Follow the Learning App's patterns: one global state object `S`, a transient `UI
   - save with Enter, Ctrl+Enter or the Save button, when "Hide after saving" is on.
 - Clicking another window doesn't hide it: it stays showing, on top. Pressing the hotkey then brings it forward without changing what's open; pressing it again hides it.
 - Hiding doesn't clear an unsaved capture. If you hide it mid-entry, the text is still there next time, with a small "Draft" label. A draft is kept until it's saved or cleared (Ctrl+Backspace on an empty field, or a "Clear" button).
-- Windows focus-stealing: after `show()`, call `set_focus()`. If Windows still won't bring it to the front, add the usual workaround (briefly toggling always-on-top) and note it in `CLAUDE.md`.
+- If Windows won't bring the window to the front after it's shown, always-on-top is briefly toggled to get the focus.
 
 ### Hotkey
 
@@ -115,11 +90,9 @@ Follow the Learning App's patterns: one global state object `S`, a transient `UI
 
 Left-click opens the pop-up. The right-click menu:
 
-- Open Jot
+- Open Jot (kept first: on Linux, left-clicking a tray icon often does nothing)
 - Settings
 - Start with Windows ✓ ("Start at login" on Linux)
-
-"Open Jot" stays first: on Linux, left-clicking a tray icon often does nothing.
 - Quit
 
 ## Data
@@ -192,6 +165,7 @@ The field names deliberately match the Lab Goals log (`kind`, `a`, `b`, `url`, `
 - `save_data` writes to `jot.json.tmp`, flushes, then renames over `jot.json` (an atomic replace).
 - **Backups:** on the first save of each day, copy the previous `jot.json` to `backups/jot-YYYY-MM-DD.json`. Keep the newest 14.
 - **Unreadable file:** if `jot.json` can't be parsed, rename it to `jot.unreadable-<timestamp>.json`, start with empty data, and show a banner on next open: "Your data file couldn't be read. It's been kept as jot.unreadable-…json and nothing was overwritten." Never overwrite unreadable data.
+- **File from a newer version:** if its `v` is higher than this copy of Jot knows, it's loaded read-only, a banner says so, and it's never saved over.
 
 ## Capture view
 
@@ -273,8 +247,8 @@ There's no undo. Short messages use one quiet notification:
   - Words in quotes match as a phrase.
   - Matched words are highlighted, using a background tint only.
 - **Order:**
-  - With no search text: open issues for the current project first, then everything else, newest first (show at most 50).
-  - With search text: entries with matches in `a` come before matches in `b` only; within each group, newest first.
+  - With no search text: open issues for the current project first, then everything else, newest first. At most 50 rows are shown.
+  - With search text: entries with matches in `a` come before matches in `b` only; within each group, newest first. At most 200 rows are shown.
 - **Each result row:** a type icon, the main line (one line, cut off with an ellipsis), the first line of `b` in muted text, then the project name and a relative date ("3 days ago"). An open Issue has an "Open" badge; unread Reading has "Unread".
 - **Keys:**
   - ↑ / ↓ move through the results.
@@ -404,91 +378,82 @@ Match the rest of the suite (Planner, Learning App).
 - **Hover feedback is a background change only.** No movement, shadows or border changes.
 - System font, 14 px body text. Code uses the monospace stack.
 - **Header strip:** 34 px high.
+- **Footer strip:** the same in every view: full width, 38 px high, with a line above it and small buttons.
 - Plain wording throughout, no jargon: "Fix", not "Resolution"; "Further reading" only where space allows, otherwise "Reading".
 - Light and dark mode both have to look finished.
 
 ## Acceptance checks
 
+Check the interface in both light and dark mode.
+
+### Capture
+
 1. With another app focused, Ctrl+Alt+Space shows Jot with the cursor in the main line, ready to type.
-2. Type "DNS not resolving on pihole", press Enter: the entry is saved as an open Issue in the last used project, and the window hides straight away.
+2. Type "DNS not resolving on pihole", press Enter: it's saved as an open Issue in the last used project. With "Hide after saving" on, the window hides straight away with no message.
 3. Hotkey, Alt+L, type a line, Tab to Detail, type two lines, Ctrl+Enter: saved as Learned with a multi-line detail.
 4. Ctrl+P, type "Net", choose "+ New project "Net"": the project is created and selected; the next save goes to it.
-5. Hotkey, Tab: Search opens and shows the open issue from step 2 first.
-6. Search "pihole": the entry is found and "pihole" is highlighted. Enter opens it, E, type a fix; it becomes Fixed and the "Open" badge disappears.
-7. Open an entry, click the bin: it turns into "Delete? Yes · Cancel". Esc keeps the entry; bin then Enter deletes it, and "Deleted" shows. Ctrl+Z does nothing.
-8. Hide the window halfway through typing, reopen it: the draft is still there with the "Draft" label.
-9. Change the shortcut to Ctrl+Shift+J: the new one works and the old one doesn't.
-10. Quit from the tray and restart: all data is still there. Corrupt `jot.json` by hand and restart: the banner appears, the unreadable file is kept, and the app works.
-11. Export one project and import it into a fresh install: the entries match field for field.
-12. Light and dark mode: every view is readable, and nothing is hard-coded.
-13. With 2,000 entries (add a dev-only seed command), search results update without visible lag.
-14. A command containing `< > & "` displays exactly as typed, in a block, inline, and in a result preview.
-15. A labelled block shows its tag, and Copy puts just the commands on the clipboard (no label, no fences).
-16. Searching "ifreload" finds an entry where it only appears inside a code block, and highlights it there.
-17. Show Jot, then click another window: Jot stays showing, on top. The hotkey brings it forward; pressing it again hides it.
-18. Drag Jot by the header strip, hide it, reopen it: it opens where it was left. Quit and restart: still there. Double-clicking the strip doesn't maximise it. "Reset window position" centres it again.
-19. With a saved position on a second monitor, unplug that monitor and show Jot: it's centred on the mouse's monitor and the saved position is cleared.
-20. Alt+Enter three times in a row (typing a new line each time): three entries are saved, the window stays open, the project and type stay, the cursor is back in the main line, and no type shortcut or beep fires.
-21. Type a draft, Ctrl+Tab to Search, then Tab: back in Capture with the draft and the cursor in the main line. The same with Shift+Tab.
-22. Notifications: a plain line in the footer, fades out after about 1.8 s, a new one replaces the old; readable in light and dark mode.
-23. Key hints: "?" and F1 toggle the panel in Capture and Search, each showing its own hints. Esc closes it first. Close and reopen Jot (and restart it): the panel is open or closed as it was left.
-24. In Search, select a result and press Del: the row asks "Delete? Yes · Cancel". N or Esc keeps it; Del then Y (or Enter) deletes it, selects the next result, and "Deleted" shows. Deleting the last row selects the one before.
-25. Jot can't be resized or maximised: dragging its edges and double-clicking the strip do nothing.
-26. With saved bounds on a second monitor, unplug it and show Jot: it's centred at the default size on the mouse's monitor, and the saved bounds are cleared.
-27. Windows: everything above still works as before (rounded corners, hotkey, tray).
-28. Arch: `makepkg -si` in `packaging/arch` installs `/usr/bin/jot`, the launcher and the icons. `jot --show` shows the running copy, or starts it. If the global shortcut can't be registered, Settings explains it and offers to copy `jot --show`. The window has square corners and no black edge.
-29. In Capture, each type button reads as one word ("Issue", not "I ssue") with its Alt letter underlined, in light and dark mode, at 100% and 150% zoom.
-30. Capture: the main line has only an underline, which turns navy on focus. Clicking into the second field turns its label navy.
-31. Search: the project dropdown sits inside the search box. Ctrl+P opens it, ↓ Enter picks "All projects", the results update, and focus is back in the search box. Esc with it open closes only the dropdown.
-32. With no current project, the dropdown shows "Current project" disabled, and the scope is All.
-33. "Open issues" and "Include archived" are visible without clicking anything, and both filter correctly. Turning on the Reading filter adds "Unread"; turning it off removes it and clears it.
-34. There's no "More" link anywhere.
-35. At 520 × 380 (check it in a browser preview, as the window size is fixed), the filter row wraps cleanly with no overlap.
-36. Type filter icons have tooltips with the name and Alt key. Alt+I/L/R/N still toggle them.
-37. Notifications appear as a plain line in the footer in Capture (Alt+Enter), Search (Del then Y), the edit panel (mark fixed) and Settings (change theme). A new one replaces the old. Errors show in the danger colour for about 4 s. Readable in light and dark mode.
-38. "Hide after saving" on: Enter saves and hides with no message.
-39. Settings → Quit Jot with no draft: Jot saves and exits, the hotkey no longer works, and restarting shows all the data.
-40. Settings → Quit Jot with a draft: the prompt appears. Cancel keeps Jot running with the draft; Quit exits.
-41. Tray → Quit still works as before.
-42. Search "bridge" with a project scope and the Issue filter on, then click Copy as Markdown: the clipboard holds the heading with the search text, scope, filter and count, then every matching entry in result order, each with its metadata line. "Copied N entries as Markdown" shows.
-43. With more matches than the 50/200 row limit, the copy includes all of them and the count says so.
-44. An entry with a labelled code block pastes into a Markdown viewer as a code block. A command containing `< > & "` and `*` pastes exactly as typed.
-45. A Reading entry includes its link. An open Issue with no fix shows "_No fix yet._"
-46. Ctrl+Shift+C in Search does the same as the button. With no results, the button is disabled and the shortcut does nothing. Ctrl+C with text selected in the search box still copies just that text.
+5. Alt+Enter three times in a row (typing a new line each time): three entries are saved, the window stays open, the project and type stay, the cursor is back in the main line, and no type shortcut or beep fires.
+6. Hide the window halfway through typing, reopen it: the draft is still there with the "Draft" label.
+7. Each type button reads as one word ("Issue", not "I ssue") with its Alt letter underlined, at 100% and 150% zoom.
+8. The main line has only an underline, which turns navy on focus. Clicking into the second field turns its label navy.
 
-## Building on Arch
+### Search
 
-1. Install the build tools and libraries:
+9. Hotkey, Tab: Search opens with open issues for the current project first.
+10. Search "pihole": the entry is found and "pihole" is highlighted. Enter opens it, E, type a fix: it becomes Fixed and the "Open" badge disappears.
+11. Type a draft, Ctrl+Tab to Search, then Tab: back in Capture with the draft and the cursor in the main line. The same with Shift+Tab.
+12. The project dropdown sits inside the search box. Ctrl+P opens it, ↓ Enter picks "All projects", the results update, and focus is back in the search box. Esc with it open closes only the dropdown.
+13. With no current project, the dropdown shows "Current project" disabled, and all projects are searched.
+14. "Open issues" and "Include archived" are always visible, and both filter correctly. Turning on the Reading filter adds "Unread"; turning it off removes it and clears it.
+15. The type filter icons have tooltips with the name and Alt key, and Alt+I/L/R/N toggle them.
+16. At 520 × 380 (check it in a browser preview, as the window size is fixed), the filter row wraps cleanly with no overlap.
+17. Select a result and press Del: the row asks "Delete? Yes · Cancel". N or Esc keeps it; Del then Y (or Enter) deletes it, selects the next result, and "Deleted" shows. Deleting the last row selects the one before.
+18. With 2,000 entries (the dev-only seed button in Settings), results update without visible lag.
 
-   ```
-   sudo pacman -S --needed base-devel rust webkit2gtk-4.1 gtk3 libayatana-appindicator xdotool
-   ```
+### Edit panel and code
 
-   (`rustup` works instead of `rust`. The PKGBUILD installs the Tauri CLI into its build folder if `cargo-tauri` isn't already installed.)
+19. Open an entry, click the bin: it turns into "Delete? Yes · Cancel". Esc keeps the entry; bin then Enter deletes it, and "Deleted" shows. Ctrl+Z doesn't bring it back.
+20. A command containing `< > & "` displays exactly as typed, in a block, inline, and in a result preview.
+21. A labelled block shows its tag, and Copy puts just the commands on the clipboard (no label, no fences).
+22. Searching "ifreload" finds an entry where it only appears inside a code block, and highlights it there.
 
-2. Build and install from the project:
+### Copy as Markdown
 
-   ```
-   cd packaging/arch
-   makepkg -si
-   ```
+23. Search "bridge" with a project scope and the Issue filter on, then click Copy as Markdown: the clipboard holds the heading with the search text, scope, filter and count, then every matching entry in result order, each with its metadata line. "Copied N entries as Markdown" shows.
+24. With more matches than the 50/200 row limit, the copy includes all of them and the count says so.
+25. An entry with a labelled code block pastes into a Markdown viewer as a code block. A command containing `< > & "` and `*` pastes exactly as typed.
+26. A Reading entry includes its link. An open Issue with no fix shows "_No fix yet._"
+27. Ctrl+Shift+C does the same as the button. With no results, the button is disabled and the shortcut does nothing. Ctrl+C with text selected in the search box still copies just that text.
 
-   This runs `cargo tauri build --no-bundle` and installs `/usr/bin/jot`, `/usr/share/applications/jot.desktop` and the icons under `/usr/share/icons/hicolor`. Your data is in `~/.local/share/com.suite.jot/`.
+### Window, hints and notifications
 
-3. Start Jot from the app launcher (it runs `jot --show`), and turn on "Start at login" in Settings.
+28. Show Jot, then click another window: Jot stays showing, on top. The hotkey brings it forward; pressing it again hides it.
+29. Drag Jot by the header strip, hide it, reopen it: it opens where it was left. Quit and restart: still there. "Reset window position" centres it again.
+30. Jot can't be resized or maximised: dragging its edges and double-clicking the strip do nothing.
+31. With a saved position on a second monitor, unplug it and show Jot: it's centred at the default size on the mouse's monitor, and the saved bounds are cleared.
+32. The "?" button and F1 toggle the hints panel in Capture and Search, each showing its own hints. Esc closes it first. After a restart, the panel is open or closed as it was left.
+33. Notifications show as a plain line in the footer in Capture (Alt+Enter), Search (Del then Y), the edit panel (mark fixed) and Settings (change theme). They fade after about 1.8 s, and a new one replaces the old. Errors show in the danger colour for about 4 s.
 
-4. If Settings says your desktop doesn't let apps set global shortcuts, add a desktop shortcut that runs `jot --show`:
-   - **KDE Plasma:** System Settings → Keyboard → Shortcuts → Add New → Command or Script. Command `jot --show`, then set the key (e.g. Ctrl+Alt+Space).
-   - **GNOME:** Settings → Keyboard → View and Customise Shortcuts → Custom Shortcuts → +. Name "Jot", command `jot --show`, then set the key.
-   - **Hyprland:** add to `~/.config/hypr/hyprland.conf`:
+### Settings and data
 
-     ```
-     bind = CTRL ALT, SPACE, exec, jot --show
-     ```
+34. Change the shortcut to Ctrl+Shift+J: the new one works and the old one doesn't.
+35. Settings → Quit Jot with no draft: Jot saves and exits, the hotkey no longer works, and restarting shows all the data. Tray → Quit does the same.
+36. Settings → Quit Jot with a draft: the prompt appears. Cancel keeps Jot running with the draft; Quit exits.
+37. Corrupt `jot.json` by hand (in a development data folder) and restart: the banner appears, the unreadable file is kept, and the app works.
+38. Export one project and import it into a fresh install: the entries match field for field.
 
-     Optionally keep it floating: `windowrulev2 = float, title:^(Jot)$`.
+### Linux
 
-5. **GNOME tray:** GNOME has no tray by default. Install and enable the "AppIndicator and KStatusNotifierItem Support" extension (`gnome-shell-extension-appindicator`) to see Jot's tray icon.
+39. `makepkg -si` in `packaging/arch` installs `/usr/bin/jot`, the launcher and the icons.
+40. `jot --show` shows the running copy, or starts it. If the global shortcut can't be registered, Settings explains it and offers to copy `jot --show`.
+41. The window has square corners with a border and no black edge.
+
+## Packaging
+
+- **Windows:** `cargo tauri build` makes an NSIS installer, the only bundle type set up.
+- **Arch:** `packaging/arch/PKGBUILD` builds with `cargo tauri build --no-bundle` and installs `/usr/bin/jot`, `jot.desktop` (which runs `jot --show`) and the icons.
+
+The steps for both, and for setting up the shortcut and tray on each Linux desktop, are in `README.md`.
 
 ## Notes for later (don't build)
 
@@ -496,12 +461,10 @@ Match the rest of the suite (Planner, Learning App).
 - Becoming the capture module of the combined suite app.
 - Context grabbing (clipboard, active window title).
 
-## Implementation notes (prototype)
+## Smaller details
 
-Choices made where the spec left room. Change them here if they change in the code.
+Choices that don't fit in the sections above.
 
-- In Search, Del in the search box only asks to delete when the cursor is at the end of the text (otherwise it deletes text as usual).
-- On Linux the window always uses square corners with a border; detecting whether the compositor supports transparency isn't reliable before the window exists, so the rounded, transparent version isn't attempted.
 - Showing a hidden window always opens Capture (or Settings, from the tray). An open edit panel is closed.
 - Esc in Settings hides the window, like any other view.
 - The "Draft" label sits in the header strip. It appears once the window has been hidden with unsaved text.
@@ -510,8 +473,7 @@ Choices made where the spec left room. Change them here if they change in the co
 - In the edit panel, an empty main line isn't saved (the last text is kept), and a link that isn't http/https isn't saved until fixed.
 - In the edit panel, adding a fix auto-marks an issue fixed only when the fix goes from empty to filled, so Reopen sticks.
 - Ctrl+Enter in edit mode goes back to view mode; in view mode it opens a Reading link, otherwise goes back to the results.
-- Search with text shows at most 200 results; without text, 50.
-- The shortcut must include Ctrl, Alt or Win, with a letter, number, F-key or Space.
+- The shortcut must include Ctrl, Alt or Win (Super on Linux), with a letter, number, F-key or Space.
 - Projects with entries show only "Archive instead"; Delete appears only for empty projects, and deletes straight away (there's nothing in it to lose).
 - Importing an "Unsorted" project joins the existing "Unsorted" project rather than adding a second.
-- The draft lives in memory only: quitting the app loses an unsaved draft.
+- The draft lives in memory only. Quitting from Settings asks before losing it; the tray's Quit doesn't.
