@@ -116,7 +116,7 @@ function renderEdit() {
         <div class="lbl">${esc(KIND[k].secondShort)}</div>
         <div class="view-body sel-text" data-act="edit-mode" data-field="b">${body}</div>
       </div>
-      <div class="edit-foot"><span class="spacer"></span><span><kbd>E</kbd> edit · <kbd>Esc</kbd> back</span></div>
+      <div class="edit-foot">${msgSlot()}<span class="keys"><kbd>E</kbd> edit · <kbd>Esc</kbd> back</span></div>
     </div>`;
   }
 
@@ -127,23 +127,22 @@ function renderEdit() {
       ${kindPills(k, 'edit-kind')}
     </div>
     <div>
-      <input id="e-a" class="field${x.aError ? ' bad' : ''}" type="text" autocomplete="off" spellcheck="true"
+      <input id="e-a" class="field line main${x.aError ? ' bad' : ''}" type="text" autocomplete="off" spellcheck="true"
         placeholder="${esc(KIND[k].main)}" value="${esc(e.a)}" data-input="edit-a" aria-label="${esc(KIND[k].main)}">
       ${x.aError ? `<div class="err-line">This can't be empty. The last text is kept.</div>` : ''}
     </div>
     ${k === 'read' ? `<div>
-      <input id="e-url" class="field${x.urlError ? ' bad' : ''}" type="text" autocomplete="off" spellcheck="false"
+      <input id="e-url" class="field line${x.urlError ? ' bad' : ''}" type="text" autocomplete="off" spellcheck="false"
         placeholder="Link (https://…)" value="${esc(x.urlError ? x.urlDraft : e.url)}" data-input="edit-url" aria-label="Link">
       ${x.urlError ? '<div class="err-line">Links must start with http:// or https://. Not saved yet.</div>' : ''}
     </div>` : ''}
     <div class="grow">
       <label class="lbl" for="e-b">${esc(KIND[k].second)}</label>
-      <textarea id="e-b" class="field" data-input="edit-b" spellcheck="true">${esc(e.b)}</textarea>
+      <textarea id="e-b" class="field plain" data-input="edit-b" spellcheck="true">${esc(e.b)}</textarea>
     </div>
     <div class="edit-foot">
-      <span>${CODE_HINT}</span>
-      <span class="spacer"></span>
-      <span>Saves as you type · <kbd>Esc</kbd> done</span>
+      <span class="foot-left"><span class="foot-hint">${CODE_HINT}</span>${msgSlot()}</span>
+      <span class="keys">Saves as you type · <kbd>Esc</kbd> done</span>
     </div>
   </div>`;
 }

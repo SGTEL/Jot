@@ -7,11 +7,13 @@ function render() {
   const focus = rememberFocus();
   renderHeader();
   const view = $('#view');
+  const scroll = UI.view === 'settings' ? $('.settings')?.scrollTop : 0;
   view.innerHTML = UI.view === 'capture' ? renderCapture() : UI.view === 'search' ? renderSearch() : renderSettings();
   if (UI.view === 'search') renderResults();
   updateDraftTag();
   renderBanners();
   restoreFocus(focus);
+  if (scroll) $('.settings').scrollTop = scroll; // stay put when a setting changes
 }
 
 function renderHeader() {
@@ -42,6 +44,7 @@ function showView(v) {
   if (UI.edit) closeEdit();
   if (UI.recording) cancelRecording();
   UI.picker = null;
+  UI.confirmQuit = false;
   UI.view = v;
   if (v === 'search') { searchSoon.cancel(); render(); runSearch(); }
   else render();
@@ -80,11 +83,12 @@ const ACTS = {
   kind: el => { setKind(el.dataset.kind); focusMain(); },
   pick: el => choosePicker(+el.dataset.i),
 
-  scope: el => { UI.search.scope = el.dataset.scope; UI.search.sel = 0; render(); runSearch(); $('#q')?.focus(); },
+  'scope-toggle': () => (UI.picker ? closeScope() : openScope()),
+  'scope-pick': el => chooseScope(+el.dataset.i),
+  'copy-md': () => copyResults(),
   fkind: el => { toggleKindFilter(el.dataset.kind); runSearch(); $('#q')?.focus(); },
   'open-only': () => { UI.search.openOnly = !UI.search.openOnly; render(); runSearch(); $('#q')?.focus(); },
   'unread-only': () => { UI.search.unreadOnly = !UI.search.unreadOnly; render(); runSearch(); $('#q')?.focus(); },
-  more: () => { UI.search.more = true; render(); },
   archived: () => { UI.search.archived = !UI.search.archived; render(); runSearch(); $('#q')?.focus(); },
   'open-entry': el => { UI.search.sel = +el.dataset.i; openSelected(); },
   'capture-as-note': () => captureAsNote(),
@@ -118,6 +122,9 @@ const ACTS = {
   import: () => doImport(),
   'open-folder': () => call('open_data_folder').catch(err => notify(String(err), true)),
   'dismiss-unreadable': () => { UI.banners.unreadable = null; call('dismiss_unreadable'); renderBanners(); },
+  quit: () => askQuit(),
+  'quit-yes': () => quitApp(),
+  'quit-no': () => cancelQuit(),
   'dev-seed': () => devSeed(),
 };
 
@@ -163,7 +170,7 @@ document.addEventListener('click', e => {
 
 document.addEventListener('mousedown', e => {
   // Clicking outside the picker closes it.
-  if (UI.picker && !e.target.closest('.chip-wrap')) closePicker(false);
+  if (UI.picker && !e.target.closest('.chip-wrap, .scope-wrap')) closePicker(false);
 });
 
 document.addEventListener('input', e => {
@@ -236,6 +243,14 @@ function onKey(e) {
     return;
   }
 
+  // Project dropdown in Search: it has the focus while it's open.
+  if (UI.picker && UI.picker.target === 'scope' && !ctrl) {
+    if (k === 'ArrowDown' || k === 'ArrowUp') { e.preventDefault(); moveScope(k === 'ArrowDown' ? 1 : 0); return; }
+    if (k === 'Enter' || k === ' ') { e.preventDefault(); chooseScope(UI.picker.sel); return; }
+    if (k === 'Tab' || k === 'Escape') { e.preventDefault(); closeScope(); return; }
+    return;
+  }
+
   // Delete from the results: "Delete? Yes · Cancel" on the row. Enter or Y confirms; Esc or N cancels.
   if (UI.search.confirmDel && UI.view === 'search' && !UI.edit && !ctrl && !e.altKey) {
     if (k === 'Enter' || k === 'y' || k === 'Y') { e.preventDefault(); deleteResult(); return; }
@@ -257,6 +272,7 @@ function onKey(e) {
     e.preventDefault();
     if (S.settings.showHints && (UI.view === 'capture' || UI.view === 'search') && !UI.edit) toggleHints(false);
     else if (UI.picker) closePicker();
+    else if (UI.confirmQuit) cancelQuit();
     else if (UI.edit && UI.edit.confirmDelete) cancelDelete();
     else if (UI.edit && UI.edit.mode === 'edit') viewMode();
     else if (UI.edit) closeEdit();
@@ -274,6 +290,15 @@ function onKey(e) {
     e.preventDefault();
     if (UI.edit) { if (UI.edit.mode === 'edit') openPicker('edit'); }
     else if (UI.view === 'capture') openPicker('capture');
+    else if (UI.view === 'search') { if (UI.picker) closeScope(); else openScope(); }
+    return;
+  }
+
+  // Ctrl+Shift+C in Search: copy the results. With text selected in the box, leave the keys alone.
+  if (ctrl && e.shiftKey && !e.altKey && (k === 'c' || k === 'C') && UI.view === 'search' && !UI.edit) {
+    if (active?.id === 'q' && active.selectionStart !== active.selectionEnd) return;
+    e.preventDefault();
+    copyResults();
     return;
   }
 
@@ -293,6 +318,9 @@ function onKey(e) {
     else if (UI.view === 'search') searchCtrlEnter();
     return;
   }
+
+  // "Quit anyway?": Enter quits when nothing else has the focus (focused buttons press themselves).
+  if (UI.confirmQuit && k === 'Enter' && !ctrl && (!active || active === document.body)) { e.preventDefault(); quitApp(); return; }
 
   // "Delete? Yes · Cancel": Enter deletes (unless Cancel has focus).
   if (UI.edit && UI.edit.confirmDelete && k === 'Enter' && !ctrl && !e.altKey) {

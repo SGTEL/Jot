@@ -10,7 +10,7 @@ function renderSettings() {
   for (const e of S.entries) counts.set(e.projectId, (counts.get(e.projectId) || 0) + 1);
   const projects = [...S.projects].sort((a, b) => (a.archived - b.archived) || a.name.localeCompare(b.name));
 
-  return `<div class="settings">
+  return `<div class="settings-wrap"><div class="settings">
     <h2>Shortcut</h2>
     <div class="set-row">
       <div class="what">Open Jot from anywhere<small>Press it again to hide Jot.</small></div>
@@ -63,11 +63,20 @@ function renderSettings() {
     </div>
     <div class="set-row"><div class="what">Data folder</div><button class="btn small" data-act="open-folder">Open data folder</button></div>
 
+    <h2>App</h2>
+    <div class="set-row">
+      ${UI.confirmQuit
+        ? `<span class="del-ask">Your draft will be lost. Quit anyway? <button class="btn small danger" id="quit-yes" data-act="quit-yes">Quit</button> · <button class="link-btn" id="quit-no" data-act="quit-no">Cancel</button></span>`
+        : `<div class="what"><button class="btn" id="quit-btn" data-act="quit">Quit Jot</button>
+        <small>Stops Jot running in the background. The shortcut won't open it until you start Jot again.</small></div>`}
+    </div>
+
     <h2>About</h2>
     <div class="set-row"><div class="what">Jot ${esc(st.version || '')}<div class="path">${esc(st.dataFile || '')}</div></div></div>
     ${st.devData ? `<div class="set-row"><div class="what">Development data folder in use<small>Your real data file isn't touched.</small></div>
       <button class="btn small" data-act="dev-seed">Add 2,000 test entries</button></div>` : ''}
-  </div>`;
+  </div>
+  <div class="sfoot">${msgSlot()}</div></div>`;
 }
 
 // ---------- Shortcut recorder ----------
@@ -146,6 +155,27 @@ function refreshStatus() {
 /** Nothing to draw in the page for the tray; kept so status changes have one place to hook into. */
 function renderTray() {}
 
+// ---------- Quit ----------
+
+/** Save anything waiting, then exit. Used by the tray's Quit and by Settings. */
+function quitApp() {
+  return flush().finally(() => call('quit_app'));
+}
+
+/** "Quit Jot" in Settings. Drafts are only in memory, so ask before losing one. */
+function askQuit() {
+  if (!hasDraft()) { quitApp(); return; }
+  UI.confirmQuit = true;
+  render();
+  $('#quit-yes')?.focus();
+}
+
+function cancelQuit() {
+  UI.confirmQuit = false;
+  render();
+  $('#quit-btn')?.focus();
+}
+
 // ---------- Toggles ----------
 
 function applyTheme() {
@@ -160,6 +190,7 @@ function setTheme(t) {
   applyTheme();
   save();
   render();
+  notify(`Theme changed to ${t[0].toUpperCase() + t.slice(1)}`);
 }
 
 function toggleAutostart() {

@@ -57,7 +57,7 @@
   });
 
   onEvent('jot:quit', () => {
-    flush().finally(() => call('quit_app'));
+    quitApp();
   });
 
   onEvent('jot:autostart', on => {

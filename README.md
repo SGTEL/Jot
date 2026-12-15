@@ -63,9 +63,15 @@ Press **?** or **F1** in the window to show these at any time.
 | `Enter` | Open the entry |
 | `Ctrl+Enter` | Open a Reading link in your browser |
 | `Delete` | Delete the selected entry (asks first) |
+| `Ctrl+P` | Search the current project or all projects |
+| `Ctrl+Shift+C` | Copy all the results as Markdown |
 | `Tab` or `Ctrl+Tab` | Back to Capture |
 
-You can drag the window by its top strip and resize it. It remembers its position and size.
+**Copy as Markdown**, at the bottom of Search, copies every entry matching your search and filters, ready to paste into notes, a document or an AI chat.
+
+You can drag the window by its top strip, and it remembers its position.
+
+Jot keeps running in the background. To stop it, use **Settings → Quit Jot**, or **Quit** in the tray menu.
 
 ### Where your data lives
 

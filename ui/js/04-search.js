@@ -61,8 +61,9 @@ function runSearch() {
     out.push({ e, group });
   }
   out.sort((x, y) => x.group - y.group || y.e.t - x.e.t);
-  f.total = out.length;
-  f.results = out.slice(0, terms.length ? TEXT_LIMIT : NO_TEXT_LIMIT).map(r => r.e);
+  f.all = out.map(r => r.e); // every match, for Copy as Markdown; only the first rows are drawn
+  f.total = f.all.length;
+  f.results = f.all.slice(0, terms.length ? TEXT_LIMIT : NO_TEXT_LIMIT);
   f.sel = Math.max(0, Math.min(f.sel, f.results.length - 1));
   renderResults();
 }
@@ -101,32 +102,93 @@ function highlight(text, terms) {
 
 function renderSearch() {
   const f = UI.search;
-  const cur = currentProject();
   const toggle = (act, on, label) =>
     `<button class="toggle${on ? ' on' : ''}" data-act="${act}" aria-pressed="${on}"><span class="box">${on ? icon('check') : ''}</span>${esc(label)}</button>`;
   return `<div class="search">
     <div class="sbar">
-      ${icon('search')}
-      <input id="q" class="field" type="text" autocomplete="off" spellcheck="false" placeholder="Search everything"
-        value="${esc(f.q)}" data-input="search-q" data-enter="open-selected" aria-label="Search">
+      <div class="sbox">
+        ${renderScope()}
+        ${icon('search')}
+        <input id="q" type="text" autocomplete="off" spellcheck="false" placeholder="Search everything"
+          value="${esc(f.q)}" data-input="search-q" data-enter="open-selected" aria-label="Search">
+      </div>
     </div>
     <div class="filters">
-      <span class="seg" role="group" aria-label="Project">
-        <button class="${f.scope === 'current' ? 'on' : ''}" data-act="scope" data-scope="current" title="${cur ? esc(cur.name) : 'No project chosen'}">${cur ? esc(cur.name) : 'Current'}</button>
-        <button class="${f.scope === 'all' ? 'on' : ''}" data-act="scope" data-scope="all" title="All projects">All</button>
-      </span>
-      <span class="fsep"></span>
-      ${KINDS.map(k => `<button class="fchip${f.kinds.includes(k) ? ' on' : ''}" data-act="fkind" data-kind="${k}" title="Alt+${KIND[k].key}">${icon(k)}${esc(KIND[k].label)}</button>`).join('')}
+      <span class="fkinds" role="group" aria-label="Type">${KINDS.map(k => {
+        const on = f.kinds.includes(k);
+        const name = `${KIND[k].label} (Alt+${KIND[k].key})`;
+        return `<button class="fkind${on ? ' on' : ''}" data-act="fkind" data-kind="${k}" title="${name}" aria-label="${name}" aria-pressed="${on}">${icon(k)}</button>`;
+      }).join('')}</span>
       <span class="fsep"></span>
       ${toggle('open-only', f.openOnly, 'Open issues')}
+      ${toggle('archived', f.archived, 'Include archived')}
       ${f.kinds.includes('read') ? toggle('unread-only', f.unreadOnly, 'Unread') : ''}
-      ${f.more ? toggle('archived', f.archived, 'Include archived') : `<button class="link-btn" data-act="more">More</button>`}
       <span class="count" id="count"></span>
     </div>
     <div class="results" id="results" role="listbox"></div>
-    <div class="sfoot">${hintsToggle('search')}</div>
+    <div class="sfoot">
+      ${msgSlot()}
+      <button class="btn small" id="copy-md" data-act="copy-md" title="Copy every match (Ctrl+Shift+C)"${f.all.length ? '' : ' disabled'}>${icon('copy')}Copy as Markdown</button>
+      ${hintsToggle('search')}
+    </div>
     ${UI.edit ? renderEdit() : ''}
   </div>`;
+}
+
+// ---------- Project dropdown (inside the search box) ----------
+
+/** The scope in use: 'current' only means something while there's a current project. */
+function activeScope() {
+  return UI.search.scope === 'current' && currentProject() ? 'current' : 'all';
+}
+
+function renderScope() {
+  const cur = currentProject();
+  const open = !!UI.picker && UI.picker.target === 'scope';
+  return `<span class="scope-wrap">
+    <button class="scope-btn" id="scope-btn" data-act="scope-toggle" title="Project (Ctrl+P)" aria-haspopup="listbox" aria-expanded="${open}">
+      <span class="name">${esc(activeScope() === 'current' ? cur.name : 'All projects')}</span><span class="caret">▾</span>
+    </button>
+    ${open ? `<ul class="scope-list" id="scope-list" role="listbox" tabindex="-1" aria-label="Project" aria-activedescendant="scope-${UI.picker.sel}">
+      <li id="scope-0" role="option" data-act="scope-pick" data-i="0" aria-selected="${UI.picker.sel === 0}"${cur ? '' : ' aria-disabled="true"'}>${esc(cur ? cur.name : 'Current project')}</li>
+      <li id="scope-1" role="option" data-act="scope-pick" data-i="1" aria-selected="${UI.picker.sel === 1}">All projects</li>
+    </ul>` : ''}
+  </span>`;
+}
+
+function openScope() {
+  UI.search.confirmDel = null;
+  UI.picker = { target: 'scope', q: '', sel: activeScope() === 'current' ? 0 : 1 };
+  render();
+  $('#scope-list')?.focus();
+}
+
+/** Close the dropdown on the live DOM, so a click elsewhere still reaches what was clicked. */
+function closeScope(refocus = true) {
+  UI.picker = null;
+  $('#scope-list')?.remove();
+  $('#scope-btn')?.setAttribute('aria-expanded', 'false');
+  if (refocus) $('#q')?.focus();
+}
+
+function moveScope(i) {
+  if (i === 0 && !currentProject()) return; // disabled
+  UI.picker.sel = i;
+  const list = $('#scope-list');
+  if (!list) return;
+  list.setAttribute('aria-activedescendant', 'scope-' + i);
+  [...list.children].forEach((li, n) => li.setAttribute('aria-selected', n === i));
+}
+
+function chooseScope(i) {
+  if (i === 0 && !currentProject()) return;
+  UI.search.scope = i === 0 ? 'current' : 'all';
+  UI.search.sel = 0;
+  UI.picker = null;
+  searchSoon.cancel();
+  render();
+  runSearch();
+  $('#q')?.focus();
 }
 
 function renderResults() {
@@ -135,6 +197,8 @@ function renderResults() {
   const f = UI.search;
   const terms = parseQuery(f.q);
   const now = Date.now();
+  const copy = $('#copy-md');
+  if (copy) copy.disabled = !f.all.length;
   const cnt = $('#count');
   if (cnt) cnt.textContent = f.total > f.results.length ? `${f.results.length} of ${f.total.toLocaleString()}` : (f.total === 1 ? '1 entry' : `${f.total.toLocaleString()} entries`);
 
@@ -235,4 +299,62 @@ function deleteResult() {
   runSearch(); // keeps the same index, clamped to the new last row
   $('#q')?.focus();
   notify('Deleted');
+}
+
+// ---------- Copy as Markdown ----------
+
+const MD_KINDS = { issue: 'Issues', learn: 'Learned', read: 'Reading', note: 'Notes' };
+const MD_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * Entries as Markdown. Pure: everything it needs is passed in.
+ * criteria: { q, scope (name shown), kinds, openOnly, unreadOnly, archived, projectName(id) }
+ * The user's text isn't escaped: it's pasted for reading, and escaping would mangle commands.
+ */
+function entriesToMarkdown(entries, criteria) {
+  const oneLine = s => s.trim().replace(/\s+/g, ' ');
+  const c = criteria;
+  const head = [];
+  if (c.q.trim()) head.push(`"${oneLine(c.q)}"`);
+  head.push(c.scope);
+  if (c.kinds.length) head.push(KINDS.filter(k => c.kinds.includes(k)).map(k => MD_KINDS[k]).join(', '));
+  if (c.openOnly) head.push('open issues only');
+  if (c.unreadOnly && c.kinds.includes('read')) head.push('unread only');
+  if (c.archived) head.push('including archived');
+  head.push(entries.length === 1 ? '1 entry' : `${entries.length} entries`);
+
+  const parts = ['# Jot: ' + head.join(' · ')];
+  for (const e of entries) {
+    const d = new Date(e.t);
+    const meta = [KIND[e.kind].label];
+    if (e.kind === 'issue') meta.push(e.status === 'open' ? 'open' : 'fixed');
+    if (e.kind === 'read') meta.push(e.read ? 'read' : 'unread');
+    meta.push(c.projectName(e.projectId), `${d.getDate()} ${MD_MONTHS[d.getMonth()]} ${d.getFullYear()}`);
+    parts.push(`## ${oneLine(e.a)}\n_${meta.join(' · ')}_`);
+    if (e.kind === 'read' && e.url) parts.push(`<${e.url}>`);
+
+    const body = e.b.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+|\s+$/g, '');
+    if (e.kind === 'issue') {
+      // A code block only works at the start of a line, so a fix that opens with one goes below the label.
+      if (body) parts.push(/^\s*```/.test(body) ? '**Fix:**\n\n' + body : '**Fix:** ' + body);
+      else if (e.status === 'open') parts.push('_No fix yet._');
+    } else if (body) parts.push(body);
+  }
+  return parts.join('\n\n') + '\n';
+}
+
+/** Copy every match (not just the rows drawn), in result order. */
+function copyResults() {
+  searchSync();
+  const f = UI.search;
+  const n = f.all.length;
+  if (!n) return;
+  const md = entriesToMarkdown(f.all, {
+    q: f.q, kinds: f.kinds, openOnly: f.openOnly, unreadOnly: f.unreadOnly, archived: f.archived,
+    scope: activeScope() === 'current' ? currentProject().name : 'All projects', projectName,
+  });
+  copyText(md)
+    .then(() => notify(`Copied ${n.toLocaleString()} ${n === 1 ? 'entry' : 'entries'} as Markdown`))
+    .catch(() => notify("Couldn't copy to the clipboard", true))
+    .finally(() => { if (UI.view === 'search' && !UI.edit && !UI.picker) $('#q')?.focus(); });
 }

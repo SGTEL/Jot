@@ -24,13 +24,15 @@ const UI = {
   draft: { a: '', b: '', url: '' },
   draftLabel: false,             // the window was hidden with unsaved text
   urlError: false,
-  picker: null,                  // { target: 'capture' | 'edit', q, sel }
-  search: { q: '', scope: 'current', kinds: [], openOnly: false, unreadOnly: false, archived: false, more: false, sel: 0, results: [], total: 0, confirmDel: null },
+  picker: null,                  // { target: 'capture' | 'edit' | 'scope', q, sel }
+  search: { q: '', scope: 'current', kinds: [], openOnly: false, unreadOnly: false, archived: false, sel: 0, all: [], results: [], total: 0, confirmDel: null },
   edit: null,                    // { id, mode, changed, scrollTop, aError, urlError, confirmDelete, blocks }
   status: {},                    // from get_status
   banners: { unreadable: null, blocked: null, saveError: null },
   recording: null,               // shortcut recorder: { preview }
   exportScope: 'all',
+  confirmQuit: false,            // Settings: "Your draft will be lost. Quit anyway?"
+  msg: null,                     // the notification showing now: { text, err }
 };
 
 // ---------- normalize ----------
@@ -174,17 +176,36 @@ function flush() {
 
 // ---------- Notification ----------
 
-let toastTimer = null;
+let msgTimer = null;
 
-/** A small pill in the bottom-right corner. Fades in, stays ~1.8 s (errors 4 s), fades out. A new one replaces the old. */
+/** The notification slot for a footer. A message that's still showing survives a re-render. */
+function msgSlot() {
+  const m = UI.msg;
+  return `<span class="msg${m ? ' show' + (m.err ? ' err' : '') : ''}" aria-hidden="true">${m ? msgHtml(m) : ''}</span>`;
+}
+
+function msgHtml(m) {
+  return (m.err ? '' : icon('check')) + `<span>${esc(m.text)}</span>`;
+}
+
 function notify(text, err = false) {
-  const el = $('#toast');
-  el.className = 'toast' + (err ? ' err' : '');
-  el.innerHTML = (err ? '' : icon('check')) + `<span>${esc(text)}</span>`;
-  void el.offsetWidth; // restart the fade-in
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), err ? 4000 : 1800);
+  UI.msg = { text, err };
+  document.querySelectorAll('.msg').forEach(el => {
+    el.className = 'msg' + (err ? ' err' : '');
+    el.innerHTML = msgHtml(UI.msg);
+    void el.offsetWidth; // restart the fade-in
+    el.classList.add('show');
+  });
+  // One permanent live region, so a message is read out once whichever footers are drawn.
+  // Cleared first so the same message twice in a row is read out again.
+  const live = $('#announce');
+  live.textContent = '';
+  setTimeout(() => { if (UI.msg && UI.msg.text === text) live.textContent = text; }, 50);
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => {
+    UI.msg = null;
+    document.querySelectorAll('.msg').forEach(el => el.classList.remove('show'));
+  }, err ? 4000 : 1800);
 }
 
 // ---------- Banners ----------

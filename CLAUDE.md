@@ -44,7 +44,7 @@ On Arch, see "Building on Arch" in `docs/Requirements.md` (`packaging/arch/PKGBU
 | `ui/js/01-core.js` | Helpers: `esc()`, ids, debounce, relative dates |
 | `ui/js/02-store.js` | `S` (saved state), `UI` (temporary state), `normalize()`, save queue, `notify()` |
 | `ui/js/03-capture.js` | Capture view, project picker, drafts |
-| `ui/js/04-search.js` | Search, filters, ranking, highlighting |
+| `ui/js/04-search.js` | Search, project dropdown, filters, ranking, highlighting, Copy as Markdown |
 | `ui/js/05-edit.js` | Edit panel |
 | `ui/js/06-settings.js` | Settings, shortcut recorder, projects list, export/import |
 | `ui/js/07-wiring.js` | Event delegation and keyboard handling |
@@ -63,7 +63,7 @@ The JS files are loaded in name order with plain `<script>` tags and share one g
   - Flush straight away when the window hides and when the app quits.
   - `save_data` writes a `.tmp` file and renames it into place.
   - On the first save of each day it makes a backup, keeping the newest 14.
-- **No undo.** Short messages go through `notify()`, a quiet pill bottom-right that fades after ~1.8 s. Deleting an entry asks first ("Delete? Yes · Cancel") instead.
+- **No undo.** Short messages go through `notify()`, a plain line in the current view's footer that fades after ~1.8 s. Every view's footer includes `msgSlot()`; `#announce` reads it out once. Deleting an entry asks first ("Delete? Yes · Cancel") instead.
 - **Data fields match Lab Goals.**
   - `kind`, `a`, `b`, `url`, `read` and `t` deliberately have the same names and meanings as the Lab Goals log.
   - Don't rename them.
@@ -74,7 +74,7 @@ The JS files are loaded in name order with plain `<script>` tags and share one g
 - The window is created hidden at startup and kept alive, so the hotkey only shows and focuses it. Keep it fast: the target is under 150 ms from keypress to typing.
 - After `show()`, call `set_focus()`. If Windows refuses to bring the window to the front (focus-stealing prevention), use the workaround of briefly toggling always-on-top, and record what worked under Gotchas.
 - Esc closes the innermost layer first (picker, delete prompt, edit mode, edit panel), and only then hides the window. Clicking away does **not** hide it.
-- The window is resizable (min 520 × 380) but not maximisable. The header strip is a drag region. Rust saves `settings.windowBounds` 500 ms after the last `Moved`/`Resized` event (`bounds_changed()`), ignoring the moves Jot makes itself (`ignore_moves()`), and `place_window()` uses it on every show. Off-screen or too-big bounds fall back to the default size on the mouse's monitor.
+- The window has a fixed size: `resizable` is `false` in `tauri.conf.json`, turned off while chasing typing lag, whose cause wasn't confirmed. The layout must still work down to 520 × 380. The header strip is a drag region. Rust saves `settings.windowBounds` 500 ms after the last `Moved`/`Resized` event (`bounds_changed()`), ignoring the moves Jot makes itself (`ignore_moves()`), and `place_window()` uses it on every show. Off-screen or too-big bounds fall back to the default size on the mouse's monitor.
 - If the shortcut can't be registered, say so plainly in Settings and on the tray icon. Never fail silently.
 
 ## Design rules (from the owner)
@@ -102,11 +102,11 @@ The JS files are loaded in name order with plain `<script>` tags and share one g
 - **Focus:** `show_main()` calls `show()` then `set_focus()`, and if the window still isn't focused it toggles always-on-top off and on and focuses again. Not yet confirmed which of the two is needed on the owner's machine; record the result here.
 - **No hide on blur:** clicking away leaves the window showing. If the hotkey is pressed while it's showing but not in front, it's brought forward (`jot:focused`) without changing the view; pressing it again hides it. File dialogs are parented to the window so they appear above it.
 - **Shortcut recorder:** while it listens, the current shortcut is unregistered (`pause_hotkey`) so it can be pressed. If the new one can't be registered, the old one is put back.
-- **Quit:** the tray's Quit emits `jot:quit`; the UI flushes its save and calls `quit_app`. Rust exits anyway after 3 seconds.
+- **Quit:** the tray's Quit emits `jot:quit`; the UI runs `quitApp()`, which flushes its save and calls `quit_app`. "Quit Jot" in Settings uses the same function, after asking if there's a draft. Rust exits anyway after 3 seconds.
 - **Alt+Enter:** handled before the Alt+letter shortcuts and always `preventDefault`ed, so it never switches type or beeps.
 - **Single instance:** a dev copy shares the installed app's identifier, so while the installed Jot is running, `cargo tauri dev` just hands over to it and exits. Quit the installed one from the tray first.
 - **Linux:** keep OS-specific code behind `cfg!(target_os = …)` in Rust (prefer `cfg!` so the Windows build still type-checks it) or `UI.status.platform` / the `platform-<os>` class on `<html>` in the UI. Don't break the Windows build. Shortcuts are registered as `CommandOrControl+…`; the UI reads keys by `event.code`. `jot --show` (single-instance) is the fallback when a desktop blocks global shortcuts. The Linux build hasn't been compiled from this Windows machine yet: build it on Arch before relying on it.
-- **Hints panel:** `settings.showHints`; `toggleHints()` flips the class on the live DOM so it slides. Esc closes it before anything else.
+- **Hints panel:** `settings.showHints`; `toggleHints()` flips the class on the live DOM so it slides. Esc closes it before anything else except Search's project dropdown.
 - **Data version:** `DATA_V` (now 3: `settings.windowBounds`, `settings.showHints`; v2's `windowPos` migrates) exists in both `ui/js/02-store.js` and `src-tauri/src/store.rs`. Bump both together. A file with a newer `v` is loaded read-only and never saved over.
 - **Edit panel modes:** `UI.edit.mode` is `view` (formatted, what Enter opens) or `edit` (text boxes). Esc steps edit → view → results. Alt+I/L/R/N and Ctrl+P only act in edit mode.
 - **Copy:** `copyText()` tries the Clipboard API and falls back to `execCommand('copy')` if that's refused, as it is in some embedded browsers.
@@ -124,7 +124,7 @@ The JS files are loaded in name order with plain `<script>` tags and share one g
   - capture and save;
   - search with filters;
   - edit, and delete with its confirm step;
-  - drag, resize, hide and reopen (bounds kept), and clicking another window leaves Jot showing;
+  - drag, hide and reopen (position kept), and clicking another window leaves Jot showing;
   - the hints panel (? and F1) and Del in Search;
   - settings;
   - light and dark mode.

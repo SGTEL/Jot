@@ -17,7 +17,8 @@
     </header>
     <div id="banners"></div>
     <main id="view"></main>
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <!-- Says each notification once; the visible one is drawn in the current footer. -->
+    <div class="sr-only" id="announce" role="status" aria-live="polite"></div>
   </div>
 
   <script src="js/01-core.js"></script>

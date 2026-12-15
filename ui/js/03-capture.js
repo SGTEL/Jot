@@ -16,22 +16,22 @@ function renderCapture() {
       ${kindPills(k, 'kind')}
     </div>
     <div>
-      <input id="f-a" class="field" type="text" autocomplete="off" spellcheck="true"
+      <input id="f-a" class="field line main" type="text" autocomplete="off" spellcheck="true"
         placeholder="${esc(KIND[k].main)}" value="${esc(d.a)}" data-input="draft-a" data-enter="save" aria-label="${esc(KIND[k].main)}">
     </div>
     ${k === 'read' ? `<div>
-      <input id="f-url" class="field${UI.urlError ? ' bad' : ''}" type="text" autocomplete="off" spellcheck="false"
+      <input id="f-url" class="field line${UI.urlError ? ' bad' : ''}" type="text" autocomplete="off" spellcheck="false"
         placeholder="Link (https://…)" value="${esc(d.url)}" data-input="draft-url" data-enter="save" aria-label="Link">
       ${UI.urlError ? '<div class="err-line">Links must start with http:// or https://</div>' : ''}
     </div>` : ''}
     <div class="grow">
       <label class="lbl" for="f-b">${esc(KIND[k].second)}</label>
-      <textarea id="f-b" class="field" data-input="draft-b" spellcheck="true">${esc(d.b)}</textarea>
+      <textarea id="f-b" class="field plain" data-input="draft-b" spellcheck="true">${esc(d.b)}</textarea>
     </div>
     <div class="foot">
       <button class="btn primary" data-act="save">Save</button>
       <button class="link-btn" id="clear-btn" data-act="clear" title="Clear (Ctrl+Backspace in an empty field)"${hasDraft() ? '' : ' hidden'}>Clear</button>
-      <span class="spacer"></span>
+      ${msgSlot()}
       ${hintsToggle('capture')}
     </div>
   </div>`;
@@ -49,7 +49,7 @@ function projectChip(name, target) {
 
 function kindPills(current, act) {
   return `<span class="pills" role="radiogroup">${KINDS.map(k =>
-    `<button class="pill${k === current ? ' on' : ''}" data-act="${act}" data-kind="${k}" role="radio" aria-checked="${k === current}" title="Alt+${KIND[k].key}">${kindLabel(k)}</button>`
+    `<button class="pill${k === current ? ' on' : ''}" data-act="${act}" data-kind="${k}" role="radio" aria-checked="${k === current}" title="Alt+${KIND[k].key}">${icon(k)}${kindLabel(k)}</button>`
   ).join('')}</span>`;
 }
 
@@ -71,7 +71,9 @@ const HINTS = {
     ['Enter', 'open'],
     ['Ctrl+Enter', 'open link'],
     ['Del', 'delete'],
+    ['Ctrl+P', 'project'],
     ['Alt+I/L/R/N', 'filter by type'],
+    ['Ctrl+Shift+C', 'copy as Markdown'],
     ['Tab', 'capture'],
     ['Esc', 'hide'],
   ],
@@ -185,6 +187,7 @@ function openPicker(target) {
 function closePicker(refocus = true) {
   if (!UI.picker) return;
   const target = UI.picker.target;
+  if (target === 'scope') { closeScope(refocus); return; }
   UI.picker = null;
   render();
   if (refocus) target === 'edit' ? $('#e-a')?.focus() : focusMain();
